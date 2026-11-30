@@ -235,7 +235,7 @@ export class PostgresStore implements Store {
 
   async revokeTokensByActor(wsId: string, actorId: string): Promise<void> {
     await this.pool.query(
-      'UPDATE tokens SET revoked_at = NOW() WHERE ws_id = $1 AND actor_id = $2 AND revoked_at IS NULL',
+      'UPDATE tokens SET revoked_at = NOW() WHERE ws_id = $1 AND LOWER(actor_id) = LOWER($2) AND revoked_at IS NULL',
       [wsId, actorId],
     );
   }

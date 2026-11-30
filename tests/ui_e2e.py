@@ -187,7 +187,7 @@ def main():
                 page.click('[data-action="submit-new-task"]')
                 page.locator("#task-list", has_text=f"Audit task ({label})").wait_for(timeout=5000)
 
-                # 8. Decisions tab + Invite modal auto-increment (agy -> agy-2)
+                # 8. Decisions tab + Invite modal auto-increment, name->id sync, and token rotation
                 page.click('section [data-action="switch-tab"][data-tab="runs"]')
                 page.wait_for_selector("#view-runs.active", timeout=3000)
                 page.click('[data-action="open-invite-modal"]')
@@ -195,6 +195,37 @@ def main():
                 assert page.input_value("#invite-actor-id") == "agy-2"
                 prompt_text = page.inner_text("#prompt-preview")
                 assert "/api/v1/inbox" in prompt_text and "ripple_set_status" in prompt_text
+                if label == "desktop":
+                    # Typing a Display Name auto-syncs handle slug & mints exact identity
+                    page.fill("#invite-actor-name", "Bench Runner")
+                    assert page.input_value("#invite-actor-id") == "bench-runner"
+                    page.click('[data-action="copy-agent-prompt"]')
+                    page.locator("#prompt-preview", has_text="rpl_").wait_for(timeout=5000)
+                    p1 = page.inner_text("#prompt-preview")
+                    assert "Bench Runner (handle: @bench-runner)" in p1
+                    tok1 = [line.split("Bearer Token: ")[1].strip() for line in p1.splitlines() if "Bearer Token: rpl_" in line][0]
+
+                    # Editing Display Name clears stale token & re-mint rotates token + updates name
+                    page.fill("#invite-actor-name", "Bench Runner v2")
+                    assert "rpl_" not in page.inner_text("#prompt-preview")
+                    page.click('[data-action="copy-agent-prompt"]')
+                    page.locator("#prompt-preview", has_text="rpl_").wait_for(timeout=5000)
+                    p2 = page.inner_text("#prompt-preview")
+                    assert "Bench Runner v2" in p2
+                    tok2 = [line.split("Bearer Token: ")[1].strip() for line in p2.splitlines() if "Bearer Token: rpl_" in line][0]
+                    assert tok2 != tok1, "Changing Display Name must rotate token and update server identity"
+
+                    # Explicit Rotate Token button mints a fresh token and revokes the previous one
+                    page.click('[data-action="rotate-invite-prompt"]')
+                    page.locator("#prompt-preview", has_text=tok2).wait_for(state="hidden", timeout=5000)
+                    page.locator("#prompt-preview", has_text="rpl_").wait_for(timeout=5000)
+                    p3 = page.inner_text("#prompt-preview")
+                    tok3 = [line.split("Bearer Token: ")[1].strip() for line in p3.splitlines() if "Bearer Token: rpl_" in line][0]
+                    assert tok3 != tok2, "Rotate Token button must mint a brand-new token"
+                    revoked_st, _ = api_req(base, "GET", "/api/v1/whoami", tok2)
+                    assert revoked_st == 401, f"Previous token should be revoked after rotate (401), got {revoked_st}"
+                    active_st, who = api_req(base, "GET", "/api/v1/whoami", tok3)
+                    assert active_st == 200 and who["actorName"] == "Bench Runner v2" and who["actorId"] == "bench-runner-v2"
                 page.click('[data-action="close-invite-modal"]')
 
                 # 9. Desktop-only: approve inline Decision Card & rotate @muse token (invalidating old token -> 401)

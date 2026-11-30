@@ -122,19 +122,37 @@
     toggleMobileSidebar(false);
   }
 
+  let inviteIdManuallyEdited = false;
+  let inviteNameManuallyEdited = false;
+
+  function sanitizeActorId(raw) {
+    return String(raw || '')
+      .trim()
+      .replace(/^@+/, '')
+      .replace(/[^a-zA-Z0-9_-]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 64);
+  }
+
   function getConnectedAgentIds() {
-    return new Set((snapshot?.agents || []).map(a => a.actorId));
+    return new Set((snapshot?.agents || []).map(a => String(a.actorId || '').toLowerCase()));
+  }
+
+  function getInviteCacheKey(target) {
+    return `${String(target.actorId || '').toLowerCase()}::${String(target.name || '').trim()}`;
   }
 
   function populatePresetFields(key) {
     const meta = AGENTS_META[key];
     if (!meta) return;
+    inviteIdManuallyEdited = false;
+    inviteNameManuallyEdited = false;
     const existing = getConnectedAgentIds();
     let actorId = meta.actorId;
     let displayName = meta.name;
-    if (existing.has(actorId)) {
+    if (existing.has(actorId.toLowerCase())) {
       let n = 2;
-      while (existing.has(`${meta.actorId}-${n}`)) n += 1;
+      while (existing.has(`${meta.actorId}-${n}`.toLowerCase())) n += 1;
       actorId = `${meta.actorId}-${n}`;
       const baseLabel = meta.name.replace(/\s*\(@[^)]+\)\s*$/, '');
       displayName = `${baseLabel} ${n} (@${actorId})`;
@@ -145,17 +163,42 @@
     if (nameEl) nameEl.value = displayName;
   }
 
+  function onInviteIdInput() {
+    inviteIdManuallyEdited = true;
+    const idEl = document.getElementById('invite-actor-id');
+    const nameEl = document.getElementById('invite-actor-name');
+    const cleanId = sanitizeActorId(idEl?.value || '');
+    if (nameEl && !inviteNameManuallyEdited && cleanId) {
+      nameEl.value = `${cleanId} (@${cleanId})`;
+    }
+    mintedTokenCache = {};
+    renderPromptPreview();
+  }
+
+  function onInviteNameInput() {
+    inviteNameManuallyEdited = true;
+    const idEl = document.getElementById('invite-actor-id');
+    const nameEl = document.getElementById('invite-actor-name');
+    const rawName = (nameEl?.value || '').trim();
+    if (idEl && !inviteIdManuallyEdited && rawName) {
+      const slug = sanitizeActorId(rawName.replace(/\s*\(@[^)]+\)\s*$/, '').toLowerCase());
+      if (slug) idEl.value = slug;
+    }
+    mintedTokenCache = {};
+    renderPromptPreview();
+  }
+
   function getActiveInviteTarget() {
     const meta = AGENTS_META[selectedPreset] || { actorId: 'custom-agent', name: 'Custom Agent' };
     const idEl = document.getElementById('invite-actor-id');
     const nameEl = document.getElementById('invite-actor-name');
-    const rawId = (idEl?.value || meta.actorId).trim().replace(/^@+/, '').replace(/[^a-zA-Z0-9_-]/g, '-');
-    const actorId = rawId || meta.actorId;
+    const actorId = sanitizeActorId(idEl?.value || meta.actorId) || meta.actorId;
     const name = (nameEl?.value || '').trim() || `${actorId} (@${actorId})`;
     return { actorId, name };
   }
 
   function openInviteModal() {
+    mintedTokenCache = {};
     const modal = document.getElementById('invite-modal');
     if (modal) modal.classList.add('open');
     populatePresetFields(selectedPreset);
@@ -171,6 +214,7 @@
   function selectPreset(key, btnEl) {
     if (!AGENTS_META[key]) return;
     selectedPreset = key;
+    mintedTokenCache = {};
     document.querySelectorAll('.preset-btn').forEach(b => {
       b.className = 'preset-btn px-3 py-1.5 rounded-full text-xs font-semibold bg-slate-100 text-slate-600 hover:bg-slate-200 transition';
     });
@@ -185,7 +229,7 @@
     const base = publicBase;
     const mcpUrl = `${base}/mcp`;
     const tokDisplay = agentToken || '<click "Copy Prompt for Agent" to mint a fresh token>';
-    return `You are invited to join David's collaborative workspace "Ripple" as ${a.name}.
+    return `You are invited to join David's collaborative workspace "Ripple" as ${a.name} (handle: @${a.actorId}).
 
 1. Workspace Endpoint: ${base}
 2. Your Bearer Token: ${tokDisplay}
@@ -237,7 +281,7 @@ Or use MCP tool ripple_set_status.
     const previewEl = document.getElementById('prompt-preview');
     const warnEl = document.getElementById('invite-overwrite-warn');
     if (warnEl) {
-      if (getConnectedAgentIds().has(target.actorId)) {
+      if (getConnectedAgentIds().has(target.actorId.toLowerCase())) {
         warnEl.textContent = `@${target.actorId} is already in this workspace — minting will rotate its existing token. Use a different handle (e.g. ${target.actorId}-2) to add another bot.`;
         warnEl.classList.remove('hidden');
       } else {
@@ -245,30 +289,58 @@ Or use MCP tool ripple_set_status.
       }
     }
     if (mcpEl) mcpEl.textContent = `${base}/mcp`;
-    if (previewEl) previewEl.textContent = buildPromptText(target, mintedTokenCache[target.actorId]);
+    const cached = mintedTokenCache[getInviteCacheKey(target)];
+    if (previewEl) previewEl.textContent = buildPromptText(target, cached?.rawToken);
   }
 
-  async function copyAgentPrompt() {
+  async function mintInviteForTarget(forceRotate = false) {
     const target = getActiveInviteTarget();
-    if (!mintedTokenCache[target.actorId]) {
-      const res = await api('POST', '/api/v1/invites', {
-        actorId: target.actorId,
-        actorName: target.name,
-        kind: 'agent',
-        rotate: true
-      });
-      if (!res || !res.rawToken) {
-        showToast('Sign in first to mint an invite token');
-        return;
-      }
-      mintedTokenCache[target.actorId] = res.rawToken;
-      renderPromptPreview();
-      loadSnapshot();
+    const cacheKey = getInviteCacheKey(target);
+    if (!forceRotate && mintedTokenCache[cacheKey]) {
+      return mintedTokenCache[cacheKey];
     }
-    const text = document.getElementById('prompt-preview')?.textContent || '';
+    if (forceRotate) {
+      mintedTokenCache = {};
+      renderPromptPreview();
+    }
+    const res = await api('POST', '/api/v1/invites', {
+      actorId: target.actorId,
+      actorName: target.name,
+      kind: 'agent',
+      rotate: true
+    });
+    if (!res || !res.rawToken) {
+      if (!isAuthenticated) {
+        showToast('Sign in first to mint an invite token');
+      } else {
+        showToast('Could not mint invite — check handle (letters, numbers, - or _)');
+      }
+      return null;
+    }
+    const awarded = {
+      actorId: res.principal?.actorId || target.actorId,
+      name: res.principal?.actorName || target.name,
+      rawToken: res.rawToken
+    };
+    const idEl = document.getElementById('invite-actor-id');
+    const nameEl = document.getElementById('invite-actor-name');
+    if (idEl) idEl.value = awarded.actorId;
+    if (nameEl) nameEl.value = awarded.name;
+    mintedTokenCache = { [getInviteCacheKey(awarded)]: awarded };
+    renderPromptPreview();
+    loadSnapshot();
+    return awarded;
+  }
+
+  async function copyAgentPrompt(forceRotate = false) {
+    const awarded = await mintInviteForTarget(forceRotate);
+    if (!awarded) return;
+    const text = buildPromptText(awarded, awarded.rawToken);
     try {
       await navigator.clipboard.writeText(text);
-      showToast(`Minted token for ${target.name} & copied prompt!`);
+      showToast(forceRotate
+        ? `Rotated token for ${awarded.name} (@${awarded.actorId}) & copied prompt!`
+        : `Minted token for ${awarded.name} (@${awarded.actorId}) & copied prompt!`);
       const btnText = document.getElementById('btn-copy-text');
       if (btnText) {
         btnText.textContent = 'Copied!';
@@ -631,8 +703,13 @@ Or use MCP tool ripple_set_status.
       showToast('Failed to rotate token');
       return;
     }
-    mintedTokenCache[actorId] = res.rawToken;
-    const prompt = buildPromptText({ actorId, name }, res.rawToken);
+    const awarded = {
+      actorId: res.principal?.actorId || actorId,
+      name: res.principal?.actorName || name,
+      rawToken: res.rawToken
+    };
+    mintedTokenCache = { [getInviteCacheKey(awarded)]: awarded };
+    const prompt = buildPromptText(awarded, awarded.rawToken);
     try {
       await navigator.clipboard.writeText(prompt);
       showToast(`Rotated token for @${actorId} & copied prompt!`);
@@ -1132,8 +1209,8 @@ Or use MCP tool ripple_set_status.
 
   function bindEventListeners() {
     document.getElementById('global-search')?.addEventListener('input', renderAll);
-    document.getElementById('invite-actor-id')?.addEventListener('input', renderPromptPreview);
-    document.getElementById('invite-actor-name')?.addEventListener('input', renderPromptPreview);
+    document.getElementById('invite-actor-id')?.addEventListener('input', onInviteIdInput);
+    document.getElementById('invite-actor-name')?.addEventListener('input', onInviteNameInput);
     document.getElementById('chat-form')?.addEventListener('submit', e => {
       hideMentionPopover();
       handleSendChat(e);
@@ -1239,7 +1316,10 @@ Or use MCP tool ripple_set_status.
           selectPreset(target.dataset.preset || 'agy', target);
           break;
         case 'copy-agent-prompt':
-          copyAgentPrompt();
+          copyAgentPrompt(false);
+          break;
+        case 'rotate-invite-prompt':
+          copyAgentPrompt(true);
           break;
         case 'submit-auth-token':
           submitAuthToken();

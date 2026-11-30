@@ -1192,7 +1192,7 @@ export function createRippleApp(
     const p = c.get('principal');
     assertLead(p, 'invite or mint tokens');
     const body = await c.req.json();
-    const actorId = String(body.actorId ?? body.actor_id ?? '').trim();
+    const actorId = String(body.actorId ?? body.actor_id ?? '').trim().replace(/^@+/, '');
     if (!actorId) throw Errors.badRequest('actorId is required');
 
     const presetNames: Record<string, { name: string; bio: string; color: string; caps: string[] }> = {
@@ -1209,8 +1209,9 @@ export function createRippleApp(
         caps: ['gdrive', 'gdocs', 'subagents', 'strategy', 'mcp'],
       },
     };
-    const preset = presetNames[actorId];
-    const actorName = body.actorName ?? body.actor_name ?? preset?.name ?? actorId;
+    const preset = presetNames[actorId.toLowerCase()];
+    const rawActorName = String(body.actorName ?? body.actor_name ?? '').trim();
+    const actorName = rawActorName || preset?.name || actorId;
     const kind = body.kind ?? 'agent';
 
     const minted = await auth.mintToken({

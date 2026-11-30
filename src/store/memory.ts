@@ -191,8 +191,9 @@ export class MemoryStore implements Store {
 
   async revokeTokensByActor(wsId: string, actorId: string): Promise<void> {
     const now = new Date().toISOString();
+    const targetLower = actorId.toLowerCase();
     for (const t of this.tokens.values()) {
-      if (t.wsId === wsId && t.actorId === actorId && !t.revokedAt) {
+      if (t.wsId === wsId && t.actorId.toLowerCase() === targetLower && !t.revokedAt) {
         t.revokedAt = now;
       }
     }

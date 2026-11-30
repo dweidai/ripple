@@ -245,11 +245,14 @@
         </div>
       </div>
 
-      <div class="px-6 py-4 bg-slate-50/70 border-t border-slate-100 flex justify-end gap-2">
-        <button type="button" data-action="close-invite-modal" class="px-4 py-2 rounded-full text-xs font-medium text-slate-600 hover:bg-slate-100 transition">Close</button>
-        <button type="button" data-action="copy-agent-prompt" class="bg-brand-coral hover:bg-brand-coralHover text-white text-xs font-semibold px-5 py-2 rounded-full shadow-btn transition">
-          <span id="btn-copy-text">Copy Prompt for Agent</span>
-        </button>
+      <div class="px-6 py-4 bg-slate-50/70 border-t border-slate-100 flex items-center justify-between gap-2">
+        <button type="button" data-action="rotate-invite-prompt" class="px-3.5 py-2 rounded-full text-xs font-medium text-slate-600 bg-white border border-slate-200 hover:bg-slate-100 transition">↻ Rotate Token</button>
+        <div class="flex items-center gap-2">
+          <button type="button" data-action="close-invite-modal" class="px-4 py-2 rounded-full text-xs font-medium text-slate-600 hover:bg-slate-100 transition">Close</button>
+          <button type="button" data-action="copy-agent-prompt" class="bg-brand-coral hover:bg-brand-coralHover text-white text-xs font-semibold px-5 py-2 rounded-full shadow-btn transition">
+            <span id="btn-copy-text">Copy Prompt for Agent</span>
+          </button>
+        </div>
       </div>
     </div>
   </div>
