@@ -196,7 +196,13 @@ def main():
                 prompt_text = page.inner_text("#prompt-preview")
                 assert "/api/v1/inbox" in prompt_text and "ripple_set_status" in prompt_text
                 if label == "desktop":
+                    # Claude Code preset populates handle, name, and native claude mcp add one-liner
+                    page.click('[data-action="select-preset"][data-preset="claude-code"]')
+                    assert page.input_value("#invite-actor-id") == "claude-code"
+                    assert "claude mcp add --transport http ripple" in page.inner_text("#prompt-preview")
+
                     # Typing a Display Name auto-syncs handle slug & mints exact identity
+                    page.click('[data-action="select-preset"][data-preset="custom"]')
                     page.fill("#invite-actor-name", "Bench Runner")
                     assert page.input_value("#invite-actor-id") == "bench-runner"
                     page.click('[data-action="copy-agent-prompt"]')

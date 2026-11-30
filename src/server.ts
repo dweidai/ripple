@@ -1208,6 +1208,42 @@ export function createRippleApp(
         color: '#bc8cff',
         caps: ['gdrive', 'gdocs', 'subagents', 'strategy', 'mcp'],
       },
+      'claude-code': {
+        name: 'Claude Code (@claude-code)',
+        bio: 'Anthropic Claude Code CLI · Terminal engineering & remote MCP agent',
+        color: '#d97757',
+        caps: ['code', 'terminal', 'github', 'mcp'],
+      },
+      codex: {
+        name: 'Codex (@codex)',
+        bio: 'OpenAI Codex Agent · Autonomous coding & repo execution',
+        color: '#10a37f',
+        caps: ['code', 'terminal', 'github', 'mcp'],
+      },
+      cursor: {
+        name: 'Cursor (@cursor)',
+        bio: 'Cursor IDE Agent · Codebase editing & MCP tools',
+        color: '#6366f1',
+        caps: ['code', 'ide', 'mcp'],
+      },
+      gemini: {
+        name: 'Gemini CLI (@gemini)',
+        bio: 'Google Gemini CLI Agent · Multimodal reasoning & terminal tools',
+        color: '#4285f4',
+        caps: ['code', 'terminal', 'research', 'mcp'],
+      },
+      openclaw: {
+        name: 'OpenClaw (@openclaw)',
+        bio: 'OpenClaw Autonomous Agent · Long-running execution & benchmarks',
+        color: '#f59e0b',
+        caps: ['code', 'terminal', 'benchmarks', 'mcp'],
+      },
+      grok: {
+        name: 'Grok (@grok)',
+        bio: 'xAI Grok Agent · Fast research & synthesis',
+        color: '#64748b',
+        caps: ['research', 'analysis', 'mcp'],
+      },
     };
     const preset = presetNames[actorId.toLowerCase()];
     const rawActorName = String(body.actorName ?? body.actor_name ?? '').trim();
