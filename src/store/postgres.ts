@@ -2,6 +2,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import pg from 'pg';
+import { Errors } from '../errors.js';
 import type {
   Artifact,
   Card,
@@ -81,6 +82,7 @@ export class PostgresStore implements Store {
     await this.pool.query('ALTER TABLE tokens ADD COLUMN IF NOT EXISTS error_detail TEXT');
     await this.pool.query("ALTER TABLE thread_messages ADD COLUMN IF NOT EXISTS read_by JSONB NOT NULL DEFAULT '[]'");
     await this.pool.query('ALTER TABLE idempotency_keys ADD COLUMN IF NOT EXISTS expires_at TIMESTAMPTZ');
+    await this.pool.query('ALTER TABLE cards ADD COLUMN IF NOT EXISTS consumed_at TIMESTAMPTZ');
 
     await this.connectNotifyClient();
   }
@@ -298,36 +300,44 @@ export class PostgresStore implements Store {
   }
 
   async createRun(r: Run): Promise<Run> {
-    await this.pool.query(
-      `INSERT INTO runs (id, ws_id, item_id, flow_template_id, owner_agent, sponsor_human, parent_run_id, parent_step_idx, title, goal, report_summary, report_data, depth, epoch, plan_version, status, heartbeat_at, last_checkpoint_step, touches, subject_pin_kind, subject_pin_value, created_at, updated_at, ended_at)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24)`,
-      [
-        r.id,
-        r.wsId,
-        r.itemId ?? null,
-        r.flowTemplateId ?? null,
-        r.ownerAgent,
-        r.sponsorHuman,
-        r.parentRunId ?? null,
-        r.parentStepIdx ?? null,
-        r.title ?? null,
-        r.goal ?? null,
-        r.reportSummary ?? null,
-        r.reportData ? JSON.stringify(r.reportData) : null,
-        r.depth ?? 0,
-        r.epoch,
-        r.planVersion,
-        r.status,
-        r.heartbeatAt,
-        r.lastCheckpointStep,
-        r.touches,
-        r.subjectPin?.kind ?? null,
-        r.subjectPin?.value ?? null,
-        r.createdAt,
-        r.updatedAt,
-        r.endedAt ?? null,
-      ],
-    );
+    try {
+      await this.pool.query(
+        `INSERT INTO runs (id, ws_id, item_id, flow_template_id, owner_agent, sponsor_human, parent_run_id, parent_step_idx, title, goal, report_summary, report_data, depth, epoch, plan_version, status, heartbeat_at, last_checkpoint_step, touches, subject_pin_kind, subject_pin_value, created_at, updated_at, ended_at)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24)`,
+        [
+          r.id,
+          r.wsId,
+          r.itemId ?? null,
+          r.flowTemplateId ?? null,
+          r.ownerAgent,
+          r.sponsorHuman,
+          r.parentRunId ?? null,
+          r.parentStepIdx ?? null,
+          r.title ?? null,
+          r.goal ?? null,
+          r.reportSummary ?? null,
+          r.reportData ? JSON.stringify(r.reportData) : null,
+          r.depth ?? 0,
+          r.epoch,
+          r.planVersion,
+          r.status,
+          r.heartbeatAt,
+          r.lastCheckpointStep,
+          r.touches,
+          r.subjectPin?.kind ?? null,
+          r.subjectPin?.value ?? null,
+          r.createdAt,
+          r.updatedAt,
+          r.endedAt ?? null,
+        ],
+      );
+    } catch (err: any) {
+      if (err?.code === '23505' && r.itemId) {
+        const existing = await this.findActiveRunByItem(r.itemId);
+        throw Errors.taken(r.itemId, existing?.id ?? 'active');
+      }
+      throw err;
+    }
     return r;
   }
 
@@ -569,7 +579,7 @@ export class PostgresStore implements Store {
   async updateCard(c: Card): Promise<Card> {
     await this.pool.query(
       `UPDATE cards SET status=$2, answer_option=$3, answer_note=$4, answered_by=$5, decided_on_pin=$6,
-       replaced_by=$7, assignee_kind=$8, assignee_id=$9, answered_at=$10 WHERE id=$1`,
+       replaced_by=$7, assignee_kind=$8, assignee_id=$9, answered_at=$10, consumed_at=$11 WHERE id=$1`,
       [
         c.id,
         c.status,
@@ -581,6 +591,7 @@ export class PostgresStore implements Store {
         c.assignee.kind,
         c.assignee.id,
         c.answeredAt ?? null,
+        c.consumedAt ?? null,
       ],
     );
     return c;
@@ -936,6 +947,7 @@ function mapCard(r: Record<string, any>): Card {
     dedupeKey: r.dedupe_key ?? undefined,
     createdAt: new Date(r.created_at).toISOString(),
     answeredAt: r.answered_at ? new Date(r.answered_at).toISOString() : undefined,
+    consumedAt: r.consumed_at ? new Date(r.consumed_at).toISOString() : undefined,
   };
 }
 function mapFlow(r: Record<string, any>): FlowTemplate {

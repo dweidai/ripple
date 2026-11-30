@@ -124,13 +124,22 @@ function isAllowedOrigin(
     return true;
   }
 
+  const requiresHttps =
+    Boolean(normalizedPublic?.startsWith('https://')) ||
+    Boolean(envPublic?.startsWith('https://')) ||
+    process.env.RIPPLE_FORCE_SECURE_COOKIE === '1';
+
   if (requestHost && VALID_HOST_RE.test(requestHost)) {
-    // Exact host match (including port)
-    if (parsedOrigin.host.toLowerCase() === requestHost.toLowerCase()) {
+    const isLocalHost = /^(?:localhost|127\.0\.0\.1)(?::\d{1,5})?$/i.test(requestHost);
+    // Exact host match (requiring https when deployment is HTTPS and not local)
+    if (
+      parsedOrigin.host.toLowerCase() === requestHost.toLowerCase() &&
+      (isLocalHost || !requiresHttps || parsedOrigin.protocol === 'https:')
+    ) {
       return true;
     }
-    // Allow matching localhost / 127.0.0.1 ONLY on the server's exact listening port
-    const portMatch = requestHost.match(/:(\d{1,5})$/);
+    // Allow matching localhost / 127.0.0.1 ONLY when the server host itself is local
+    const portMatch = isLocalHost ? requestHost.match(/:(\d{1,5})$/) : null;
     if (portMatch) {
       const requestPort = portMatch[1];
       if (
@@ -627,7 +636,11 @@ export function createRippleApp(
       if (!profile.emailVerified) {
         return c.redirect('/?auth_error=email_not_verified');
       }
-      if (cfg.allowedGoogleEmails.length > 0 && !cfg.allowedGoogleEmails.includes(profile.email)) {
+      const allowOpenOAuth = process.env.RIPPLE_ALLOW_OPEN_OAUTH === '1';
+      if (
+        (!allowOpenOAuth && cfg.allowedGoogleEmails.length === 0) ||
+        (cfg.allowedGoogleEmails.length > 0 && !cfg.allowedGoogleEmails.includes(profile.email))
+      ) {
         return c.redirect('/?auth_error=email_not_allowed');
       }
 
@@ -741,9 +754,10 @@ export function createRippleApp(
         clientSecret: cfg.githubClientSecret,
         redirectUri,
       });
+      const allowOpenOAuth = process.env.RIPPLE_ALLOW_OPEN_OAUTH === '1';
       if (
-        cfg.allowedGithubLogins.length > 0 &&
-        !cfg.allowedGithubLogins.includes(ghUser.login.toLowerCase())
+        (!allowOpenOAuth && cfg.allowedGithubLogins.length === 0) ||
+        (cfg.allowedGithubLogins.length > 0 && !cfg.allowedGithubLogins.includes(ghUser.login.toLowerCase()))
       ) {
         return c.redirect('/?auth_error=github_not_allowed');
       }
@@ -865,12 +879,23 @@ export function createRippleApp(
   const LOGIN_WINDOW_MS = 60_000;
   const LOGIN_MAX_ATTEMPTS = 15;
 
+  const assertCookieCsrf = (c: Context<Env>) => {
+    const secFetchSite = c.req.header('sec-fetch-site')?.toLowerCase();
+    if (secFetchSite === 'cross-site' || secFetchSite === 'same-site') {
+      throw Errors.forbidden('Cross-site or same-site cookie mutation rejected');
+    }
+    const origin = c.req.header('origin');
+    if (origin && !isAllowedOrigin(origin, c.req.header('host'), publicUrl, allowedOrigins)) {
+      throw Errors.forbidden('Cross-origin cookie mutation rejected');
+    }
+  };
+
   // Session cookie login / logout endpoints (H2)
   api.post('/auth/session', async (c) => {
-    const ip =
-      c.req.header('x-forwarded-for')?.split(',')[0]?.trim() ||
-      c.req.header('x-real-ip') ||
-      'local';
+    const trustProxy = process.env.RIPPLE_TRUST_PROXY === '1';
+    const ip = trustProxy
+      ? c.req.header('x-forwarded-for')?.split(',')[0]?.trim() || c.req.header('x-real-ip') || 'local'
+      : 'local';
     const now = Date.now();
     const recent = (loginAttempts.get(ip) ?? []).filter((ts) => now - ts < LOGIN_WINDOW_MS);
     if (recent.length >= LOGIN_MAX_ATTEMPTS) {
@@ -907,6 +932,7 @@ export function createRippleApp(
   });
 
   const handleLogout = (c: Context<Env>) => {
+    assertCookieCsrf(c);
     const sid = parseCookie(c.req.header('cookie'), 'ripple_session');
     if (sid) sessions.delete(sid);
     const secureAttr = isHttpsRequest(c.req.header('x-forwarded-proto'), c.req.url) ? '; Secure' : '';
@@ -952,14 +978,7 @@ export function createRippleApp(
     // CSRF defense-in-depth for cookie-authenticated mutating requests
     const method = c.req.method.toUpperCase();
     if (method !== 'GET' && method !== 'HEAD' && method !== 'OPTIONS') {
-      const secFetchSite = c.req.header('sec-fetch-site')?.toLowerCase();
-      if (secFetchSite === 'cross-site') {
-        throw Errors.forbidden('Cross-site cookie mutation rejected');
-      }
-      const origin = c.req.header('origin');
-      if (origin && !isAllowedOrigin(origin, c.req.header('host'), publicUrl, allowedOrigins)) {
-        throw Errors.forbidden('Cross-origin cookie mutation rejected');
-      }
+      assertCookieCsrf(c);
     }
 
     c.set('principal', cookiePrincipal);
@@ -1145,6 +1164,7 @@ export function createRippleApp(
     if (
       !card ||
       card.wsId !== p.wsId ||
+      card.type !== 'approve' ||
       card.status !== 'answered' ||
       card.answerOption !== 'approve' ||
       !card.answeredBy
@@ -1159,10 +1179,12 @@ export function createRippleApp(
         `Approval card '${cardId}' must be approved by a human workspace lead`,
       );
     }
-    if (consumedApprovalCards.has(cardId)) {
+    if (card.consumedAt || consumedApprovalCards.has(cardId)) {
       throw Errors.forbidden(`Approval card '${cardId}' has already been consumed`);
     }
     consumedApprovalCards.add(cardId);
+    card.consumedAt = new Date().toISOString();
+    await engine.store.updateCard(card);
   }
 
   // Self-service agent invitation & token minting
@@ -1521,6 +1543,13 @@ export function createRippleApp(
     const p = c.get('principal');
     const scopeKind = c.req.param('scopeKind');
     const scopeId = c.req.param('scopeId');
+    if (scopeKind === 'run') {
+      const targetRun = await engine.store.getRun(scopeId);
+      if (!targetRun || targetRun.wsId !== p.wsId) {
+        throw Errors.notFound('Run', scopeId);
+      }
+      await engine.assertRunOwnerOrHuman(p, targetRun);
+    }
     await engine.markThreadRead(p, scopeKind, scopeId);
     return c.json(
       await engine.store.listThreadMessages(p.wsId, scopeKind, scopeId),

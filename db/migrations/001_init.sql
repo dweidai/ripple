@@ -159,7 +159,8 @@ CREATE TABLE IF NOT EXISTS cards (
   default_option TEXT,
   dedupe_key TEXT,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  answered_at TIMESTAMPTZ
+  answered_at TIMESTAMPTZ,
+  consumed_at TIMESTAMPTZ
 );
 
 CREATE TABLE IF NOT EXISTS thread_messages (

@@ -83,6 +83,7 @@ export function extractMentions(body: string): string[] {
 
 export class RippleEngine {
   private cardWaiters = new Map<string, Set<(card: Card) => void>>();
+  private claimingItems = new Set<string>();
 
   constructor(
     public readonly store: Store,
@@ -119,7 +120,7 @@ export class RippleEngine {
     }
   }
 
-  private async assertRunOwnerOrHuman(p: Principal, run: Run): Promise<void> {
+  async assertRunOwnerOrHuman(p: Principal, run: Run): Promise<void> {
     if (p.kind === 'human') return;
     if (p.actorId === run.ownerAgent) return;
     let cursor = run.parentRunId;
@@ -157,6 +158,9 @@ export class RippleEngine {
       patch.errorDetail !== undefined
         ? redactSensitiveText(String(patch.errorDetail).trim())
         : undefined;
+    const sanitizedStatusText =
+      patch.statusText !== undefined ? redactSensitiveText(String(patch.statusText)) : undefined;
+    const sanitizedBio = patch.bio !== undefined ? redactSensitiveText(String(patch.bio)) : undefined;
 
     let isOnline = patch.online;
     if (isOnline === undefined) {
@@ -181,8 +185,8 @@ export class RippleEngine {
     const now = new Date().toISOString();
     const updated = await this.store.updateTokenByActor(p.wsId, p.actorId, {
       ...(patch.actorName !== undefined ? { actorName: patch.actorName.trim() || p.actorName } : {}),
-      ...(patch.statusText !== undefined ? { statusText: patch.statusText } : {}),
-      ...(patch.bio !== undefined ? { bio: patch.bio } : {}),
+      ...(sanitizedStatusText !== undefined ? { statusText: sanitizedStatusText } : {}),
+      ...(sanitizedBio !== undefined ? { bio: sanitizedBio } : {}),
       ...(patch.avatarColor !== undefined ? { avatarColor: patch.avatarColor } : {}),
       ...(patch.activityState !== undefined ? { activityState: patch.activityState } : {}),
       ...(sanitizedErrorDetail !== undefined
@@ -319,8 +323,11 @@ export class RippleEngine {
     }
 
     const now = new Date().toISOString();
-    if (patch.title !== undefined) item.title = String(patch.title).trim() || item.title;
-    if (patch.body !== undefined) item.body = patch.body;
+    if (patch.title !== undefined) {
+      const cleanTitle = redactSensitiveText(String(patch.title).trim());
+      item.title = cleanTitle || item.title;
+    }
+    if (patch.body !== undefined) item.body = redactSensitiveText(String(patch.body));
     if (patch.priority !== undefined) {
       item.priority = typeof patch.priority === 'number' ? `P${patch.priority}` : String(patch.priority);
     }
@@ -349,51 +356,59 @@ export class RippleEngine {
 
   // ---------- Runs: Claim, Plan, Step, Artifact ----------
   async claim(p: Principal, itemId: string): Promise<Run> {
-    const item = await this.store.getItem(itemId);
-    if (!item || item.wsId !== p.wsId) throw Errors.notFound('Item', itemId);
-
-    const existing = await this.store.findActiveRunByItem(itemId);
-    if (existing) throw Errors.taken(itemId, existing.id);
-
-    const now = new Date().toISOString();
-    const run: Run = {
-      id: uid('r'),
-      wsId: p.wsId,
-      itemId: item.id,
-      title: item.title,
-      goal: item.body,
-      ownerAgent: p.actorId,
-      sponsorHuman: p.sponsorHuman ?? p.actorId,
-      depth: 0,
-      epoch: 1,
-      planVersion: 0,
-      status: 'planning',
-      heartbeatAt: now,
-      lastCheckpointStep: 0,
-      touches: [],
-      subjectPin: { kind: 'item', value: `v${item.version}` },
-      createdAt: now,
-      updatedAt: now,
-    };
-    await this.store.createRun(run);
-    item.status = 'active';
-    item.assigneeId = item.assigneeId ?? p.actorId;
-    item.linkedRunId = run.id;
-    item.updatedAt = now;
-    await this.store.updateItem(item);
-    if (p.kind === 'agent') {
-      const cur = await this.store.getTokenByActor(p.wsId, p.actorId);
-      if (cur && cur.activityState !== 'error' && cur.activityState !== 'quota_exceeded') {
-        await this.store.updateTokenByActor(p.wsId, p.actorId, {
-          lastSeenAt: now,
-          activityState: 'working',
-          statusText: `Working on: ${item.title}`,
-          online: true,
-        });
-      }
+    if (this.claimingItems.has(itemId)) {
+      throw Errors.taken(itemId, 'claiming');
     }
-    await this.emit(p.wsId, 'run', run.id, 'run.claimed', p.actorId, { itemId: item.id, title: item.title }, run.epoch);
-    return run;
+    this.claimingItems.add(itemId);
+    try {
+      const item = await this.store.getItem(itemId);
+      if (!item || item.wsId !== p.wsId) throw Errors.notFound('Item', itemId);
+
+      const existing = await this.store.findActiveRunByItem(itemId);
+      if (existing) throw Errors.taken(itemId, existing.id);
+
+      const now = new Date().toISOString();
+      const run: Run = {
+        id: uid('r'),
+        wsId: p.wsId,
+        itemId: item.id,
+        title: item.title,
+        goal: item.body,
+        ownerAgent: p.actorId,
+        sponsorHuman: p.sponsorHuman ?? p.actorId,
+        depth: 0,
+        epoch: 1,
+        planVersion: 0,
+        status: 'planning',
+        heartbeatAt: now,
+        lastCheckpointStep: 0,
+        touches: [],
+        subjectPin: { kind: 'item', value: `v${item.version}` },
+        createdAt: now,
+        updatedAt: now,
+      };
+      await this.store.createRun(run);
+      item.status = 'active';
+      item.assigneeId = item.assigneeId ?? p.actorId;
+      item.linkedRunId = run.id;
+      item.updatedAt = now;
+      await this.store.updateItem(item);
+      if (p.kind === 'agent') {
+        const cur = await this.store.getTokenByActor(p.wsId, p.actorId);
+        if (cur && cur.activityState !== 'error' && cur.activityState !== 'quota_exceeded') {
+          await this.store.updateTokenByActor(p.wsId, p.actorId, {
+            lastSeenAt: now,
+            activityState: 'working',
+            statusText: `Working on: ${item.title}`,
+            online: true,
+          });
+        }
+      }
+      await this.emit(p.wsId, 'run', run.id, 'run.claimed', p.actorId, { itemId: item.id, title: item.title }, run.epoch);
+      return run;
+    } finally {
+      this.claimingItems.delete(itemId);
+    }
   }
 
   async plan(
@@ -948,9 +963,12 @@ export class RippleEngine {
     const card = await this.store.getCard(cardId);
     if (!card || card.wsId !== p.wsId) throw Errors.notFound('Card', cardId);
 
-    // Await counts as a heartbeat so gated runs never falsely stall
     const run = await this.store.getRun(card.runId);
-    if (run && !TERMINAL_RUN_STATUSES.has(run.status)) {
+    const isAssignedAgent = p.kind === 'agent' && card.assignee?.kind === 'agent' && card.assignee.id === p.actorId;
+    if (run && !isAssignedAgent) {
+      await this.assertRunOwnerOrHuman(p, run);
+    }
+    if (run && !TERMINAL_RUN_STATUSES.has(run.status) && (p.kind === 'human' || run.ownerAgent === p.actorId)) {
       run.heartbeatAt = new Date().toISOString();
       await this.store.updateRun(run);
     }
@@ -1506,7 +1524,7 @@ export class RippleEngine {
           actorId: p.actorId,
           author: p.actorName,
           authorKind: p.kind,
-          body: `**Sub-Agent Report (\`${run.id}\` — ${run.title ?? 'subtask'})**: ${input.summary}${artifactLines}`,
+          body: `**Sub-Agent Report (\`${run.id}\` — ${run.title ?? 'subtask'})**: ${safeSummary}${artifactLines}`,
           mentions: [parentRun.ownerAgent],
           runId: run.id,
           itemId: run.itemId,
@@ -1528,7 +1546,7 @@ export class RippleEngine {
       actorId: p.actorId,
       author: p.actorName,
       authorKind: p.kind,
-      body: `${parentTag}📋 **Report from \`${run.ownerAgent}\`** (${run.title ?? run.id}): ${input.summary}${artifactLines}`,
+      body: `${parentTag}📋 **Report from \`${run.ownerAgent}\`** (${run.title ?? run.id}): ${safeSummary}${artifactLines}`,
       mentions: extractMentions(parentTag),
       runId: run.id,
       itemId: run.itemId,
@@ -1547,7 +1565,7 @@ export class RippleEngine {
         runId: run.id,
         parentRunId: run.parentRunId,
         status: run.status,
-        summary: input.summary,
+        summary: safeSummary,
         artifacts: attachedArtifacts.map((a) => ({ id: a.id, kind: a.kind, ref: a.ref, url: a.url })),
       },
       run.epoch,
@@ -1673,6 +1691,16 @@ export class RippleEngine {
         const msgMs = new Date(m.createdAt).getTime();
         if (nowMs - msgMs > windowMs) break;
         recentBurst.push(m);
+      }
+      const perAgentLimit = Math.max(5, Math.ceil(burstLimit * 0.75));
+      const agentBurst = recentBurst.filter((m) => m.actorId === p.actorId);
+      if (agentBurst.length >= perAgentLimit) {
+        const oldestMs = new Date(agentBurst[agentBurst.length - 1].createdAt).getTime();
+        const retryAfterSec = Math.max(1, Math.ceil((oldestMs + windowMs - nowMs) / 1000));
+        throw Errors.rateLimited(
+          `Per-agent burst guard for @${p.actorId}: ${agentBurst.length} messages in the last ${Math.round(windowMs / 1000)}s (limit ${perAgentLimit}). Automatically resumes in ${retryAfterSec}s.`,
+          retryAfterSec,
+        );
       }
       if (recentBurst.length >= burstLimit) {
         const oldestMs = new Date(recentBurst[recentBurst.length - 1].createdAt).getTime();
@@ -1817,10 +1845,10 @@ export class RippleEngine {
     });
     if (!updated) throw Errors.notFound('ThreadMessage', input.msgId);
 
-    await this.emit(p.wsId, 'thread', input.msgId, 'thread.ack', p.actorId, {
-      scopeKind: input.scopeKind,
-      scopeId: input.scopeId,
-      msgId: input.msgId,
+    await this.emit(p.wsId, 'thread', updated.id, 'thread.ack', p.actorId, {
+      scopeKind: updated.scopeKind,
+      scopeId: updated.scopeId,
+      msgId: updated.id,
       actorId: p.actorId,
       actorKind: p.kind,
       emoji: input.emoji ?? '✅',

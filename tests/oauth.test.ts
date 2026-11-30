@@ -121,4 +121,100 @@ describe('OAuth security & GitHub login invariants', () => {
       else process.env.GITHUB_CLIENT_SECRET = prevSecret;
     }
   });
+
+  it('fails closed on GitHub OAuth when RIPPLE_GITHUB_ALLOWED_LOGINS is unset, and blocks Sec-Fetch-Site: same-site cookie CSRF', async () => {
+    const prevId = process.env.GITHUB_CLIENT_ID;
+    const prevSecret = process.env.GITHUB_CLIENT_SECRET;
+    const prevAllowed = process.env.RIPPLE_GITHUB_ALLOWED_LOGINS;
+    const prevOpen = process.env.RIPPLE_ALLOW_OPEN_OAUTH;
+    const origFetch = globalThis.fetch;
+
+    process.env.GITHUB_CLIENT_ID = 'test_gh_id';
+    process.env.GITHUB_CLIENT_SECRET = 'test_gh_secret';
+    delete process.env.RIPPLE_GITHUB_ALLOWED_LOGINS;
+    delete process.env.RIPPLE_ALLOW_OPEN_OAUTH;
+
+    const store = new MemoryStore();
+    await store.init();
+    await store.ensureWorkspace('ws_oauth2', 'OAuth Fail-Closed');
+    const auth = new AuthService(store);
+    const engine = new RippleEngine(store);
+    const server = createRippleHttpServer(engine, auth);
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const { port } = server.address() as AddressInfo;
+    const base = `http://127.0.0.1:${port}`;
+
+    // Mock GitHub OAuth endpoints while passing localhost requests through
+    globalThis.fetch = (async (input: any, init?: any) => {
+      const url = String(input);
+      if (url.includes('github.com/login/oauth/access_token')) {
+        return new Response(JSON.stringify({ access_token: 'gho_mock' }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (url.includes('api.github.com/user')) {
+        return new Response(JSON.stringify({ id: 99, login: 'random_stranger', name: 'Stranger' }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      return origFetch(input, init);
+    }) as typeof fetch;
+
+    try {
+      // 1. Start OAuth flow to get valid state + cookie
+      const startRes = await origFetch(`${base}/auth/github/start`, { redirect: 'manual' });
+      const loc = startRes.headers.get('location') ?? '';
+      const stateParam = new URL(loc).searchParams.get('state')!;
+      const cookieHeader = (startRes.headers.get('set-cookie') ?? '').split(';')[0];
+
+      // 2. Callback with unset allowlist MUST fail closed with github_not_allowed
+      const cbRes = await origFetch(`${base}/auth/github/callback?code=ok&state=${encodeURIComponent(stateParam)}`, {
+        redirect: 'manual',
+        headers: { Cookie: cookieHeader },
+      });
+      assert.equal(cbRes.status, 302);
+      assert.match(cbRes.headers.get('location') ?? '', /auth_error=github_not_allowed/);
+
+      // 3. Cookie-authenticated mutation with Sec-Fetch-Site: same-site is rejected with 403
+      const human = await auth.mintToken({
+        wsId: 'ws_oauth2',
+        actorId: 'maya',
+        actorName: 'Maya',
+        kind: 'human',
+        rawToken: 'rpl_csrf_test_session',
+      });
+      const loginRes = await origFetch(`${base}/api/v1/auth/session`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ token: human.rawToken }),
+      });
+      assert.equal(loginRes.status, 200);
+      const sessionCookie = (loginRes.headers.get('set-cookie') ?? '').split(';')[0];
+      assert.match(sessionCookie, /^ripple_session=/);
+      const csrfRes = await origFetch(`${base}/api/v1/items`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Cookie: sessionCookie,
+          'Sec-Fetch-Site': 'same-site',
+        },
+        body: JSON.stringify({ title: 'Cross-subdomain CSRF' }),
+      });
+      assert.equal(csrfRes.status, 403);
+    } finally {
+      globalThis.fetch = origFetch;
+      server.close();
+      if (prevId === undefined) delete process.env.GITHUB_CLIENT_ID;
+      else process.env.GITHUB_CLIENT_ID = prevId;
+      if (prevSecret === undefined) delete process.env.GITHUB_CLIENT_SECRET;
+      else process.env.GITHUB_CLIENT_SECRET = prevSecret;
+      if (prevAllowed === undefined) delete process.env.RIPPLE_GITHUB_ALLOWED_LOGINS;
+      else process.env.RIPPLE_GITHUB_ALLOWED_LOGINS = prevAllowed;
+      if (prevOpen === undefined) delete process.env.RIPPLE_ALLOW_OPEN_OAUTH;
+      else process.env.RIPPLE_ALLOW_OPEN_OAUTH = prevOpen;
+    }
+  });
 });
+

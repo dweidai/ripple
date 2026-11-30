@@ -2,7 +2,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { z } from 'zod';
-import { RippleError } from './errors.js';
+import { Errors, RippleError } from './errors.js';
 import type { RippleEngine } from './engine.js';
 import type { Principal } from './types.js';
 
@@ -383,6 +383,13 @@ export function createRippleMcpServer(engine: RippleEngine, principal: Principal
       try {
         const sk = scope_kind ?? 'workspace';
         const si = scope_id ?? 'main';
+        if (sk === 'run') {
+          const targetRun = await engine.store.getRun(si);
+          if (!targetRun || targetRun.wsId !== principal.wsId) {
+            throw Errors.notFound('Run', si);
+          }
+          await engine.assertRunOwnerOrHuman(principal, targetRun);
+        }
         await engine.markThreadRead(principal, sk, si);
         return ok(
           await engine.store.listThreadMessages(principal.wsId, sk, si),

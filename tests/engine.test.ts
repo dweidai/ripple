@@ -1218,6 +1218,116 @@ describe('M1 Security Hardening invariants', () => {
       server.close();
     }
   });
+
+  it('Adversarial Batch 1: DLP in reportRun/updateItem/updateProfile, claim mutex, run-thread isolation, per-agent burst cap, ack scope binding', async () => {
+    const { auth, engine, human, agy, grok } = await setup();
+
+    // 1. Concurrent claim() mutex prevents double-claim in MemoryStore
+    const item = await engine.createItem(human.principal, { title: 'Race item' });
+    const raceResults = await Promise.allSettled([
+      engine.claim(agy.principal, item.id),
+      engine.claim(grok.principal, item.id),
+    ]);
+    const fulfilled = raceResults.filter((r) => r.status === 'fulfilled');
+    const rejected = raceResults.filter((r) => r.status === 'rejected') as PromiseRejectedResult[];
+    assert.equal(fulfilled.length, 1);
+    assert.equal(rejected.length, 1);
+    assert.ok(rejected[0].reason instanceof RippleError && rejected[0].reason.code === 'taken' && rejected[0].reason.status === 409);
+
+    const winnerRun = (fulfilled[0] as PromiseFulfilledResult<Awaited<ReturnType<RippleEngine['claim']>>>).value;
+    const owner = winnerRun.ownerAgent === 'agy' ? agy : grok;
+    const other = winnerRun.ownerAgent === 'agy' ? grok : agy;
+
+    // 2. DLP redacts secrets in updateProfile, updateItem, and reportRun (summary + workspace message + event)
+    const fakeGroq = ['gsk', '1234567890abcdefghijklmnop'].join('_');
+    const fakeAws = 'AKIA' + 'IOSFODNN7EXAMPLE';
+    const fakeStripe = ['sk', 'live', '1234567890abcdefghijklmnop'].join('_');
+    const prof = await engine.updateProfile(owner.principal, {
+      statusText: `Using ${fakeGroq}`,
+      bio: `Key ${fakeAws}`,
+    });
+    assert.doesNotMatch(prof.statusText ?? '', /gsk_/);
+    assert.doesNotMatch(prof.bio ?? '', /AKIA/);
+
+    const updatedItem = await engine.updateItem(human.principal, item.id, {
+      body: `Stripe ${fakeStripe}`,
+    });
+    assert.doesNotMatch(updatedItem.body, /sk_live_/);
+
+    await engine.plan(owner.principal, winnerRun.id, { epoch: 1, steps: [{ title: 'Do work' }] });
+    const card = await engine.askCard(owner.principal, winnerRun.id, {
+      epoch: 1,
+      type: 'choose',
+      prompt: 'Pick one',
+      options: ['a', 'b'],
+    });
+    // Non-owner cannot awaitCard on another agent's run
+    await assert.rejects(
+      () => engine.awaitCard(other.principal, card.id, 10),
+      (err: unknown) => err instanceof RippleError && err.code === 'forbidden' && err.status === 403,
+    );
+
+    const rep = await engine.reportRun(owner.principal, winnerRun.id, {
+      epoch: 1,
+      summary: `Leaked ${fakeGroq} and ${fakeAws}`,
+    });
+    assert.doesNotMatch(rep.workspaceMessage?.body ?? '', /gsk_/);
+    assert.doesNotMatch(rep.workspaceMessage?.body ?? '', /AKIA/);
+    assert.match(rep.workspaceMessage?.body ?? '', /\[REDACTED_SECRET\]/);
+
+    // 3. Run-thread read isolation over HTTP (owner & human allowed; non-owner agent gets 403)
+    const server = createRippleHttpServer(engine, auth);
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const { port } = server.address() as AddressInfo;
+    const base = `http://127.0.0.1:${port}`;
+    try {
+      const otherRead = await fetch(`${base}/api/v1/threads/run/${winnerRun.id}`, {
+        headers: { Authorization: `Bearer ${other.rawToken}` },
+      });
+      assert.equal(otherRead.status, 403);
+
+      const ownerRead = await fetch(`${base}/api/v1/threads/run/${winnerRun.id}`, {
+        headers: { Authorization: `Bearer ${owner.rawToken}` },
+      });
+      assert.equal(ownerRead.status, 200);
+
+      const humanRead = await fetch(`${base}/api/v1/threads/run/${winnerRun.id}`, {
+        headers: { Authorization: `Bearer ${human.rawToken}` },
+      });
+      assert.equal(humanRead.status, 200);
+
+      // 4. Per-agent burst cap (15 of 20) stops noisy agent while letting peer agent still post
+      for (let i = 1; i <= 15; i++) {
+        await engine.postThreadMessage(other.principal, {
+          scopeKind: 'workspace',
+          scopeId: 'main',
+          body: `burst msg ${i}`,
+        });
+      }
+      await assert.rejects(
+        () => engine.postThreadMessage(other.principal, { scopeKind: 'workspace', scopeId: 'main', body: 'burst msg 16' }),
+        (err: unknown) => err instanceof RippleError && err.code === 'rate_limited' && err.status === 429,
+      );
+      const peerMsg = await engine.postThreadMessage(owner.principal, {
+        scopeKind: 'workspace',
+        scopeId: 'main',
+        body: 'peer still allowed',
+      });
+      assert.equal(peerMsg.message.author, owner.principal.actorName);
+
+      // 5. ackMessage binds scopeKind/scopeId to the persisted message (ignores forged scope)
+      const acked = await engine.ackMessage(agy.principal, {
+        msgId: peerMsg.message.id,
+        scopeKind: 'run',
+        scopeId: 'forged_run_id',
+        ack: true,
+      });
+      assert.equal(acked.scopeKind, 'workspace');
+      assert.equal(acked.scopeId, 'main');
+    } finally {
+      server.close();
+    }
+  });
 });
 
 

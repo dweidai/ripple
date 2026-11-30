@@ -502,7 +502,7 @@ Or use MCP tool ripple_set_status.
 
   // Strict XSS-safe Markdown renderer: escapes everything first via esc(), then formats code/bold/links/@mentions.
   function formatMessageBody(raw) {
-    let html = esc(raw || '');
+    let html = esc(String(raw || '').replace(/\u0000/g, ''));
     const blocks = [];
 
     // 1. Fenced code blocks
@@ -525,19 +525,21 @@ Or use MCP tool ripple_set_status.
     // 4. Bold **text**
     html = html.replace(/\*\*([^*\n]+)\*\*/g, '<strong class="font-semibold text-slate-900">$1</strong>');
 
-    // 4. Clickable https/http links
+    // 5. Clickable https/http links (stored in blocks[] so @mentions never match inside href attributes)
     html = html.replace(/\b(https?:\/\/[^\s<>"']+)/g, (match) => {
       const trimmed = match.replace(/[.,;:!?)]+$/, '');
       const trailing = match.slice(trimmed.length);
       const safe = safeHref(trimmed.replace(/&amp;/g, '&'));
       if (!safe) return match;
-      return `<a href="${esc(safe)}" target="_blank" rel="noopener noreferrer" class="text-brand-coral underline hover:opacity-80 break-all">${trimmed}</a>${trailing}`;
+      const idx = blocks.length;
+      blocks.push(`<a href="${esc(safe)}" target="_blank" rel="noopener noreferrer" class="text-brand-coral underline hover:opacity-80 break-all">${trimmed}</a>`);
+      return `\u0000BLK${idx}\u0000${trailing}`;
     });
 
-    // 5. Highlight @mentions
+    // 6. Highlight @mentions
     html = html.replace(/(^|[\s(])@([a-zA-Z0-9_-]{2,32})\b/g, '$1<span class="font-semibold text-brand-coral">@$2</span>');
 
-    // 6. Restore code placeholders
+    // 7. Restore code and link placeholders
     html = html.replace(/\u0000BLK(\d+)\u0000/g, (_, idx) => blocks[Number(idx)] || '');
     return html;
   }
@@ -959,6 +961,29 @@ Or use MCP tool ripple_set_status.
       }
     });
 
+    const renderCardOptionButtons = c => {
+      const opts = Array.isArray(c.options) && c.options.length > 0
+        ? c.options
+        : ['approve', 'approve_with_change', 'reject'];
+      const labelMap = {
+        approve: 'Approve',
+        approve_with_change: 'With Change',
+        reject: 'Reject',
+      };
+      return opts.map((opt, idx) => {
+        const key = String(opt);
+        const label = labelMap[key] || key.replace(/_/g, ' ').replace(/\b\w/g, ch => ch.toUpperCase());
+        const isPrimary = key === 'approve' || (idx === 0 && !opts.includes('approve'));
+        const isReject = key === 'reject';
+        const cls = isPrimary
+          ? 'px-3.5 py-1.5 rounded-full bg-brand-coral hover:bg-brand-coralHover text-white text-xs font-semibold transition'
+          : isReject
+            ? 'px-3.5 py-1.5 rounded-full bg-white border border-slate-200 hover:text-rose-600 text-slate-500 text-xs font-medium transition'
+            : 'px-3.5 py-1.5 rounded-full bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-medium transition';
+        return `<button type="button" data-action="answer-card" data-card-id="${esc(c.id)}" data-option="${esc(key)}" class="${cls}">${esc(label)}</button>`;
+      }).join('');
+    };
+
     // Inline pending decision cards
     const openCards = cards.filter(c => c.status === 'open');
     openCards.forEach(c => {
@@ -971,9 +996,7 @@ Or use MCP tool ripple_set_status.
           <p class="text-sm text-slate-800 font-medium mb-3">${esc(c.prompt)}</p>
           ${c.diffPreview ? `<pre class="mb-3 bg-white border border-slate-200/70 p-2.5 rounded-xl text-[11px] overflow-x-auto text-slate-600">${esc(c.diffPreview)}</pre>` : ''}
           <div class="flex flex-wrap gap-2">
-            <button type="button" data-action="answer-card" data-card-id="${esc(c.id)}" data-option="approve" class="px-3.5 py-1.5 rounded-full bg-brand-coral hover:bg-brand-coralHover text-white text-xs font-semibold transition">Approve</button>
-            <button type="button" data-action="answer-card" data-card-id="${esc(c.id)}" data-option="approve_with_change" class="px-3.5 py-1.5 rounded-full bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-medium transition">With Change</button>
-            <button type="button" data-action="answer-card" data-card-id="${esc(c.id)}" data-option="reject" class="px-3.5 py-1.5 rounded-full bg-white border border-slate-200 hover:text-rose-600 text-slate-500 text-xs font-medium transition">Reject</button>
+            ${renderCardOptionButtons(c)}
           </div>
         </div>
       `;
@@ -1051,7 +1074,7 @@ Or use MCP tool ripple_set_status.
           <input type="checkbox" ${item.status === 'done' ? 'checked' : ''} data-action="toggle-task" data-item-id="${esc(item.id)}" class="mt-1 rounded text-brand-coral focus:ring-orange-200 border-slate-300 cursor-pointer" />
           <div class="flex-1 min-w-0">
             <div class="text-sm font-medium text-slate-800 ${item.status === 'done' ? 'line-through text-slate-400' : ''}">${esc(item.title)}</div>
-            ${item.body ? `<p class="text-xs text-slate-500 mt-0.5 break-words">${formatMessageBody(item.body)}</p>` : ''}
+            ${item.body ? `<div class="text-xs text-slate-500 mt-0.5 break-words">${formatMessageBody(item.body)}</div>` : ''}
             <div class="flex flex-wrap items-center gap-1.5 mt-2">
               <span class="text-[10px] font-medium px-2 py-0.5 rounded-full bg-white border border-slate-200 text-slate-600">${esc(item.priority)}</span>
               <span class="text-[10px] font-medium px-2 py-0.5 rounded-full ${item.status === 'done' ? 'bg-emerald-50 text-emerald-700' : 'bg-orange-50 text-brand-coral'}">${esc(item.status)}</span>
@@ -1079,9 +1102,8 @@ Or use MCP tool ripple_set_status.
         <div class="p-4 rounded-2xl bg-orange-50/60 border border-orange-200/70">
           <div class="text-xs font-semibold text-brand-coral mb-1">Pending Decision</div>
           <div class="text-sm font-medium text-slate-800 mb-3">${esc(c.prompt)}</div>
-          <div class="flex gap-2">
-            <button type="button" data-action="answer-card" data-card-id="${esc(c.id)}" data-option="approve" class="px-3.5 py-1.5 rounded-full bg-brand-coral text-white text-xs font-semibold">Approve</button>
-            <button type="button" data-action="answer-card" data-card-id="${esc(c.id)}" data-option="reject" class="px-3.5 py-1.5 rounded-full bg-white border border-slate-200 text-slate-600 text-xs font-medium">Reject</button>
+          <div class="flex flex-wrap gap-2">
+            ${renderCardOptionButtons(c)}
           </div>
         </div>
       `).join('');

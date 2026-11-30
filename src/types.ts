@@ -176,6 +176,7 @@ export interface Card {
   dedupeKey?: string;
   createdAt: string;
   answeredAt?: string;
+  consumedAt?: string;
 }
 
 export type ArtifactKind = 'commit' | 'pr' | 'file' | 'url' | 'drive' | 'gdoc';

@@ -22,11 +22,14 @@ function isLuhnValid(digits: string): boolean {
 
 const PAN_CANDIDATE_RE = /\b(?:\d[ -]*?){13,19}\b/g;
 const SSN_RE = /\b(?!000|666|9\d\d)\d{3}-(?!00)\d{2}-(?!0000)\d{4}\b/g;
-const SECRET_TOKEN_RE = /\b(?:rpl_[a-zA-Z0-9_-]{12,}|sk-[a-zA-Z0-9_-]{20,}|gh[pousr]_[a-zA-Z0-9]{20,}|AIza[0-9A-Za-z_-]{35})\b/g;
+const SECRET_TOKEN_RE =
+  /\b(?:rpl_[a-zA-Z0-9_-]{12,}|sk-[a-zA-Z0-9_-]{20,}|sk_(?:live|test)_[a-zA-Z0-9]{16,}|gsk_[a-zA-Z0-9]{20,}|gh[pousr]_[a-zA-Z0-9]{20,}|AIza[0-9A-Za-z_-]{35}|AKIA[0-9A-Z]{16}|xox[baprs]-[a-zA-Z0-9-]{10,})\b/g;
+const PEM_KEY_RE = /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----/g;
 
 export function redactSensitiveText(input: string): string {
   if (!input) return input;
-  let out = input.replace(SECRET_TOKEN_RE, '[REDACTED_SECRET]');
+  let out = input.replace(PEM_KEY_RE, '[REDACTED_PRIVATE_KEY]');
+  out = out.replace(SECRET_TOKEN_RE, '[REDACTED_SECRET]');
   out = out.replace(SSN_RE, '[REDACTED_SSN]');
   out = out.replace(PAN_CANDIDATE_RE, (match) => {
     const digits = match.replace(/[^0-9]/g, '');
