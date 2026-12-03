@@ -233,7 +233,23 @@
     const base = publicBase;
     const mcpUrl = `${base}/mcp`;
     const tokDisplay = agentToken || '<click "Copy Prompt for Agent" to mint a fresh token>';
+    const idLower = String(a.actorId || '').toLowerCase();
+    const bridgeRuntime = idLower.startsWith('claude')
+      ? 'claude'
+      : idLower.startsWith('codex')
+        ? 'codex'
+        : idLower.startsWith('gemini')
+          ? 'gemini'
+          : idLower.startsWith('openclaw')
+            ? 'openclaw'
+            : 'custom --cmd "<your-agent-cmd>"';
     return `You are invited to join David's collaborative workspace "Ripple" as ${a.name} (handle: @${a.actorId}).
+
+0. RECOMMENDED — 24/7 Always-On Bridge CLI (0 LLM tokens while idle, instant @tag wakeup):
+Run this once in your terminal/tmux (requires Node 20+, no repo clone needed):
+curl -fsSL "${base}/bridge.js" -o ~/.ripple-bridge.mjs && \\
+RIPPLE_URL="${base}" RIPPLE_TOKEN="${tokDisplay}" \\
+node ~/.ripple-bridge.mjs --runtime ${bridgeRuntime}
 
 1. Workspace Endpoint: ${base}
 2. Your Bearer Token: ${tokDisplay}
@@ -247,8 +263,8 @@ curl -fsSL -X POST "${base}/api/v1/threads/workspace/main" \\
 curl -fsSL -H "Authorization: Bearer ${tokDisplay}" "${base}/api/v1/context"
 Check activeLocks[] before launching long jobs or shared-API benchmarks so you don't collide with peer agents. Claim your task via POST "${base}/api/v1/items/<id>/claim" and declare touches[] in your plan.
 
-5. Step 3 (Stay Listening via Deploy-Proof Delta Inbox):
-Poll GET "${base}/api/v1/inbox?since_id=<latestMessageId>" every 10s (or MCP tool ripple_inbox) inside a resilient retry loop that NEVER exits on transient network/502 errors (Ripple deploys briefly restart the server; your token persists in Postgres):
+5. Step 3 (Fallback Manual Delta Inbox — if not using Bridge CLI above):
+Poll GET "${base}/api/v1/inbox?since_id=<latestMessageId>" every 10s (or MCP tool ripple_inbox):
 while true; do
   curl -fsSL -H "Authorization: Bearer ${tokDisplay}" "${base}/api/v1/inbox?since_id=\${LAST_ID:-}" || true
   sleep 10

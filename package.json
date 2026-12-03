@@ -4,19 +4,21 @@
   "description": "Ripple (Runs with Gates) — collaborative control plane for humans and AI agents",
   "type": "module",
   "bin": {
-    "ripple": "./dist/cli.js"
+    "ripple": "./dist/cli.js",
+    "ripple-bridge": "./dist/bridge-cli.js"
   },
   "scripts": {
     "dev": "tsx watch src/index.ts",
     "start": "node dist/index.js",
     "build": "tsc",
     "build:css": "tailwindcss -i public/input.css -o public/styles.css --minify",
-    "test": "tsc -p tsconfig.test.json && node --test dist-test/tests/engine.test.js dist-test/tests/oauth.test.js dist-test/tests/postgres.test.js",
+    "test": "tsc -p tsconfig.test.json && node --test dist-test/tests/engine.test.js dist-test/tests/oauth.test.js dist-test/tests/postgres.test.js dist-test/tests/bridge-cli.test.js",
     "test:static": "node scripts/check-ui-static.mjs",
     "test:e2e": "tsc -p tsconfig.test.json && node --test dist-test/tests/e2e.test.js",
     "test:ui": "python3 tests/ui_e2e.py",
     "test:all": "npm run build && npm run test:static && npm test && npm run test:e2e && npm run test:ui",
-    "cli": "tsx src/cli.ts"
+    "cli": "tsx src/cli.ts",
+    "bridge": "tsx src/bridge-cli.ts"
   },
   "dependencies": {
     "@hono/node-server": "^1.13.7",

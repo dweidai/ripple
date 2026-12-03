@@ -560,6 +560,26 @@ export function createRippleApp(
     });
   });
 
+  app.get('/bridge.js', async (c) => {
+    const candidates = [
+      path.resolve(process.cwd(), 'dist', 'bridge-cli.js'),
+      path.resolve(process.cwd(), 'dist-test', 'src', 'bridge-cli.js'),
+    ];
+    for (const p of candidates) {
+      try {
+        const js = await fs.readFile(p, 'utf8');
+        return c.text(js, 200, {
+          'Content-Type': 'application/javascript; charset=utf-8',
+          'Cache-Control': 'no-cache',
+          'X-Content-Type-Options': 'nosniff',
+        });
+      } catch {
+        // try next candidate
+      }
+    }
+    return c.text('Bridge CLI not built yet (run npm run build)', 404);
+  });
+
   // Google OAuth 2.0 (PKCE) + Mandatory GitHub Account Linking
   const MAX_OAUTH_STATES = 500;
   function capOAuthStates() {
