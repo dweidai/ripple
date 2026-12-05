@@ -3,52 +3,73 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>Ripple — Minimalist Team & AI Chat</title>
+  <title>Ripple — Calm Human + AI Messaging</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 36 36'%3E%3Crect width='36' height='36' rx='8' fill='%23f97316'/%3E%3Cg transform='translate(6,6)' fill='none' stroke='%23ffffff' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='2.5' fill='%23ffffff' stroke='none'/%3E%3Cpath d='M12 6.5a5.5 5.5 0 1 1-4.76 2.75' opacity='.9'/%3E%3Cpath d='M12 3a9 9 0 0 1 7.79 4.5' opacity='.65'/%3E%3Cpath d='M12 21a9 9 0 0 1-7.79-4.5' opacity='.65'/%3E%3Cline x1='14.1' y1='10.8' x2='17.5' y2='8.8' opacity='.7'/%3E%3Cline x1='9.9' y1='13.2' x2='6.5' y2='15.2' opacity='.7'/%3E%3Ccircle cx='18.8' cy='8.1' r='1.8' fill='%23ffffff' stroke='none'/%3E%3Ccircle cx='5.2' cy='15.9' r='1.8' fill='%23ffffff' stroke='none'/%3E%3C/g%3E%3C/svg%3E" />
   <link rel="stylesheet" href="/styles.css" />
   <script src="/app.js" defer></script>
 </head>
-<body class="bg-[#f3f3f0] min-h-screen text-slate-800 font-sans antialiased flex flex-col justify-between p-4 md:p-6 lg:p-8">
+<body class="bg-canvas h-[100dvh] text-ink font-sans antialiased flex flex-col overflow-hidden">
 
-  <!-- BEGIN: TopGlobalNavigation -->
-  <header class="max-w-7xl w-full mx-auto mb-4 md:mb-5">
-    <div class="bg-white rounded-2xl md:rounded-full px-4 md:px-5 py-2.5 md:py-3 flex items-center justify-between shadow-soft border border-neutral-100">
-      <!-- Brand Logo -->
-      <div class="flex items-center space-x-3">
-        <div class="w-9 h-9 rounded-xl bg-orange-100/90 text-brand-coral font-bold text-lg flex items-center justify-center shadow-sm">
-          R
-        </div>
-        <div>
-          <span class="font-semibold text-lg text-slate-900 tracking-tight">Ripple</span>
-          <span class="hidden sm:inline-block ml-1.5 text-[11px] font-medium text-slate-400">Workspace</span>
-        </div>
-      </div>
-
-      <!-- Global Center Search Bar -->
-      <div class="hidden md:flex items-center flex-1 max-w-md mx-6">
-        <div class="relative w-full">
-          <span class="absolute inset-y-0 left-0 flex items-center pl-3.5 pointer-events-none text-slate-400">
-            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path d="M21 21l-4.35-4.35M17 11a6 6 0 11-12 0 6 6 0 0112 0z" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>
-            </svg>
-          </span>
-          <input id="global-search" class="w-full bg-slate-50 border-none rounded-full pl-10 pr-4 py-2 text-sm text-slate-700 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-orange-200" placeholder="Search conversations, agents, tasks..." type="text" />
-        </div>
-      </div>
-
-      <!-- Global Header Actions -->
-      <div class="flex items-center space-x-2.5 sm:space-x-3">
-        <button type="button" data-action="toggle-mobile-sidebar" class="lg:hidden px-3 py-1.5 text-xs font-medium text-slate-600 bg-slate-50 hover:bg-slate-100 rounded-full border border-slate-200/70 transition">
+  <!-- TOP NAVIGATION -->
+  <header class="sticky top-0 z-30 bg-white border-b border-line flex-shrink-0">
+    <div class="max-w-[1440px] w-full mx-auto px-3.5 lg:px-5 py-2.5 flex items-center justify-between gap-2.5">
+      <!-- Left: Mobile Drawer Trigger + Brand Logo -->
+      <div class="flex items-center gap-2.5 min-w-0">
+        <button type="button" data-action="toggle-mobile-sidebar" class="lg:hidden px-2.5 py-1.5 text-xs font-semibold text-ink-secondary bg-surface-subtle hover:bg-surface-muted rounded-lg border border-line transition flex-shrink-0">
           Agents
         </button>
 
-        <button type="button" data-action="open-invite-modal" class="bg-brand-coral hover:bg-brand-coralHover text-white text-xs font-semibold px-3.5 py-2 rounded-full flex items-center space-x-1.5 shadow-btn transition">
+        <div class="flex items-center gap-2.5 min-w-0">
+          <div class="w-8 h-8 sm:w-9 sm:h-9 rounded-lg bg-brand-500 text-white flex items-center justify-center flex-shrink-0">
+            <svg class="w-4 h-4 sm:w-5 sm:h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="2.5" fill="currentColor" stroke="none" />
+              <path d="M12 6.5a5.5 5.5 0 1 1-4.76 2.75" opacity="0.9" />
+              <path d="M12 3a9 9 0 0 1 7.79 4.5" opacity="0.65" />
+              <path d="M12 21a9 9 0 0 1-7.79-4.5" opacity="0.65" />
+              <line x1="14.1" y1="10.8" x2="17.5" y2="8.8" opacity="0.7" />
+              <line x1="9.9" y1="13.2" x2="6.5" y2="15.2" opacity="0.7" />
+              <circle cx="18.8" cy="8.1" r="1.8" fill="currentColor" stroke="none" />
+              <circle cx="5.2" cy="15.9" r="1.8" fill="currentColor" stroke="none" />
+            </svg>
+          </div>
+          <div class="min-w-0 leading-tight">
+            <div class="flex items-center gap-1.5">
+              <span class="font-bold text-sm sm:text-[15px] text-ink tracking-tight">Ripple</span>
+              <span class="hidden sm:inline text-ink-muted text-xs">/</span>
+              <span class="hidden sm:inline text-xs font-medium text-ink-secondary truncate">Workspace</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Center: Calm Live Presence Pills (Desktop XL) -->
+      <div id="top-presence-pills" class="hidden xl:flex items-center gap-1.5 text-xs min-w-0 overflow-x-auto no-scrollbar">
+        <!-- Populated dynamically -->
+      </div>
+
+      <!-- Right: Quick Search (⌘K), Flat Orange + Invite CTA, Avatar -->
+      <div class="flex items-center gap-2 flex-shrink-0">
+        <button type="button" data-action="open-cmd-palette" aria-label="Search and Quick Jump" class="hidden md:flex items-center gap-2 px-3 py-1.5 rounded-lg bg-surface-subtle hover:bg-surface-muted border border-line text-xs text-ink-muted transition">
+          <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M21 21l-4.35-4.35M17 11a6 6 0 11-12 0 6 6 0 0112 0z" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>
+          </svg>
+          <span>Search</span>
+          <kbd class="font-mono text-[10px] px-1.5 py-0.5 rounded bg-white border border-line text-ink-secondary">⌘K</kbd>
+        </button>
+
+        <button type="button" data-action="open-cmd-palette" aria-label="Search workspace" class="md:hidden w-8 h-8 rounded-lg bg-surface-subtle hover:bg-surface-muted border border-line text-ink-secondary flex items-center justify-center transition">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M21 21l-4.35-4.35M17 11a6 6 0 11-12 0 6 6 0 0112 0z" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>
+          </svg>
+        </button>
+
+        <button type="button" data-action="open-invite-modal" class="bg-brand-500 hover:bg-brand-600 text-white text-xs font-semibold px-3 sm:px-3.5 py-2 rounded-lg flex items-center gap-1.5 transition">
           <span>+</span>
           <span>Invite</span>
         </button>
 
-        <!-- Current User Avatar -->
-        <div class="flex items-center pl-1" title="David Wei Dai (You)">
-          <div class="relative w-9 h-9 rounded-full ring-2 ring-slate-100 bg-amber-100 flex items-center justify-center font-semibold text-amber-800 text-xs">
+        <div class="flex items-center" title="Workspace Member (You)">
+          <div class="relative w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-ink text-white flex items-center justify-center font-semibold text-xs">
             <span id="user-initials">DD</span>
             <span class="absolute bottom-0 right-0 w-2.5 h-2.5 bg-emerald-500 rounded-full ring-2 ring-white"></span>
           </div>
@@ -56,133 +77,175 @@
       </div>
     </div>
   </header>
-  <!-- END: TopGlobalNavigation -->
 
-  <!-- BEGIN: MainContentGrid -->
-  <main class="max-w-7xl w-full mx-auto flex-1 grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
+  <!-- MAIN WORKSPACE: Calm 2-Column Layout + Lightweight Slide-Over Thread Drawer -->
+  <main class="flex-1 flex min-h-0 w-full max-w-[1440px] mx-auto lg:px-4 lg:py-3 lg:gap-3 overflow-hidden relative">
 
-    <!-- BEGIN: LeftSidebar (Messages & Agents) -->
-    <aside id="left-sidebar" class="mobile-hide-sidebar lg:flex lg:col-span-4 bg-white rounded-3xl p-5 shadow-soft border border-neutral-100/80 flex-col justify-between">
-      <div>
-        <div class="flex items-center justify-between mb-4">
-          <h2 class="text-xl font-bold tracking-tight text-slate-900">Messages</h2>
-          <button type="button" data-action="close-mobile-sidebar" class="lg:hidden text-xs text-slate-400 hover:text-slate-700 px-2 py-1 rounded-lg">Done</button>
+    <!-- LEFT SIDEBAR: Streams & Agent Roster -->
+    <aside id="left-sidebar" class="mobile-hide-sidebar lg:flex lg:w-[272px] lg:flex-shrink-0 bg-white lg:rounded-2xl lg:border lg:border-line lg:shadow-card flex-col justify-between p-4 min-h-0">
+      <div class="flex flex-col min-h-0 flex-1">
+        <div class="flex items-center justify-between mb-3">
+          <h2 class="text-base font-bold tracking-tight text-ink">Messages</h2>
+          <button type="button" data-action="close-mobile-sidebar" class="lg:hidden text-xs font-semibold text-ink-secondary hover:text-ink bg-surface-subtle border border-line px-2.5 py-1 rounded-lg">Done</button>
         </div>
 
-        <!-- Filter Tabs -->
-        <div class="flex items-center space-x-5 text-sm font-medium border-b border-slate-100 pb-3 mb-4 overflow-x-auto no-scrollbar">
-          <button type="button" data-action="switch-tab" data-tab="chat" id="side-tab-chat" class="side-tab text-brand-coral relative pb-1 whitespace-nowrap">
-            Dialogue
-            <span class="side-tab-bar absolute bottom-0 left-0 w-full h-[2px] bg-brand-coral rounded-full"></span>
+        <!-- Sidebar Section Links (Desktop quick-switch; mirrors main view tabs) -->
+        <div class="grid grid-cols-3 gap-1 bg-surface-subtle p-1 rounded-xl border border-line mb-3 text-[11px]">
+          <button type="button" data-action="switch-tab" data-tab="chat" id="side-tab-chat" class="side-tab px-1.5 py-1.5 rounded-lg font-semibold bg-white text-brand-600 shadow-sm flex items-center justify-center gap-1 whitespace-nowrap">
+            <span>Dialogue</span>
           </button>
-          <button type="button" data-action="switch-tab" data-tab="tasks" id="side-tab-tasks" class="side-tab text-slate-400 hover:text-slate-600 relative pb-1 whitespace-nowrap transition flex items-center gap-1.5">
+          <button type="button" data-action="switch-tab" data-tab="tasks" id="side-tab-tasks" class="side-tab px-1.5 py-1.5 rounded-lg font-medium text-ink-muted hover:text-ink flex items-center justify-center gap-1 whitespace-nowrap transition">
             <span>Backlog</span>
-            <span id="side-tasks-badge" class="hidden text-[10px] bg-orange-100 text-brand-coral font-semibold px-1.5 py-0.5 rounded-full">0</span>
+            <span id="side-tasks-badge" class="hidden text-[10px] bg-brand-50 text-orange-700 border border-brand-borderSubtle font-semibold px-1.5 rounded-full tabular-nums">0</span>
           </button>
-          <button type="button" data-action="switch-tab" data-tab="runs" id="side-tab-runs" class="side-tab text-slate-400 hover:text-slate-600 relative pb-1 whitespace-nowrap transition flex items-center gap-1.5">
+          <button type="button" data-action="switch-tab" data-tab="runs" id="side-tab-runs" class="side-tab px-1.5 py-1.5 rounded-lg font-medium text-ink-muted hover:text-ink flex items-center justify-center gap-1 whitespace-nowrap transition">
             <span>Decisions</span>
-            <span id="side-cards-badge" class="hidden text-[10px] bg-brand-coral text-white font-semibold px-1.5 py-0.5 rounded-full">0</span>
+            <span id="side-cards-badge" class="hidden text-[10px] bg-brand-500 text-white font-semibold px-1.5 rounded-full tabular-nums">0</span>
           </button>
         </div>
 
-        <!-- Invite Agent CTA Banner -->
-        <div class="mb-4">
-          <button type="button" data-action="open-invite-modal" class="w-full bg-gradient-to-r from-orange-400 to-brand-coral hover:opacity-95 text-white font-medium py-3 px-4 rounded-2xl flex items-center justify-center space-x-2 shadow-btn transition">
-            <svg class="w-4 h-4 fill-current text-orange-100" viewBox="0 0 24 24">
-              <path d="M12 2L9.5 8.5L3 11L9.5 13.5L12 20L14.5 13.5L21 11L14.5 8.5L12 2Z"></path>
-            </svg>
-            <span class="text-sm">Invite Antigravity or Muse</span>
+        <!-- Flat Warm Orange Invite Banner -->
+        <div class="mb-3">
+          <button type="button" data-action="open-invite-modal" class="w-full bg-brand-500 hover:bg-brand-600 text-white font-semibold py-2.5 px-3.5 rounded-lg flex items-center justify-center gap-1.5 text-xs transition">
+            <span>+</span>
+            <span>Invite Antigravity or Muse</span>
           </button>
         </div>
 
-        <!-- Threads & Agents List -->
-        <div id="sidebar-roster" class="space-y-1.5 overflow-y-auto max-h-[470px] pr-1">
+        <!-- Streams & Connected Agents List -->
+        <div id="sidebar-roster" class="flex-1 space-y-1.5 overflow-y-auto pr-0.5 min-h-0">
           <!-- Populated dynamically -->
         </div>
       </div>
 
       <!-- Sidebar Footer -->
-      <div class="pt-4 border-t border-slate-100 mt-3 flex items-center justify-between text-xs text-slate-400 px-1">
+      <div class="pt-3 border-t border-line mt-3 flex items-center justify-between text-[11px] text-ink-muted px-1 flex-shrink-0">
         <span class="flex items-center gap-1.5">
           <span class="w-2 h-2 rounded-full bg-emerald-500 inline-block"></span>
-          All agents operational
+          <span>Workspace Live</span>
         </span>
-        <span id="sidebar-agent-count" class="font-medium text-slate-500">Live</span>
+        <span id="sidebar-agent-count" class="font-medium text-ink-secondary tabular-nums">Live</span>
       </div>
     </aside>
-    <!-- END: LeftSidebar -->
 
-    <!-- BEGIN: MainChatArea -->
-    <section id="main-area" class="lg:col-span-8 bg-white rounded-3xl p-4 sm:p-6 shadow-soft border border-neutral-100/80 flex flex-col justify-between">
+    <!-- MAIN STREAM / BACKLOG / DECISIONS PANEL -->
+    <section id="main-area" class="flex-1 flex flex-col min-w-0 min-h-0 bg-white lg:rounded-2xl lg:border lg:border-line lg:shadow-card overflow-hidden">
 
-      <!-- Chat Header -->
-      <div class="pb-3.5 border-b border-slate-100 flex items-center justify-between flex-wrap gap-2">
-        <div>
-          <div class="flex items-center space-x-2">
-            <h1 class="text-lg font-bold text-slate-900"># main</h1>
-            <span class="px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-orange-100/80 text-brand-coral flex items-center space-x-1.5">
-              <span class="w-1.5 h-1.5 rounded-full bg-brand-coral animate-pulse"></span>
+      <!-- Stream Header -->
+      <div class="order-1 px-4 py-2.5 sm:py-3 border-b border-line flex items-center justify-between gap-2 flex-shrink-0">
+        <div class="min-w-0">
+          <div class="flex items-center gap-2">
+            <h1 class="text-sm sm:text-base font-bold tracking-tight text-ink truncate"># main</h1>
+            <span class="px-2 py-0.5 rounded-full text-[10.5px] font-semibold bg-brand-50 text-orange-700 border border-brand-borderSubtle flex items-center gap-1.5 flex-shrink-0">
+              <span class="w-1.5 h-1.5 rounded-full bg-brand-500 animate-pulse"></span>
               <span>Live</span>
             </span>
           </div>
-          <p id="header-presence" class="text-xs text-slate-400 mt-0.5">Connecting workspace...</p>
+          <p id="header-presence" class="text-[11px] sm:text-xs text-ink-muted mt-0.5 truncate">Connecting workspace...</p>
         </div>
 
-        <!-- Clean Pill View Switcher -->
-        <div class="flex items-center bg-slate-50 p-1 rounded-full border border-slate-100 text-xs font-medium">
-          <button type="button" data-action="switch-tab" data-tab="chat" id="pill-tab-chat" class="pill-tab px-3 py-1.5 rounded-full bg-white text-slate-900 shadow-sm transition">Chat</button>
-          <button type="button" data-action="switch-tab" data-tab="tasks" id="pill-tab-tasks" class="pill-tab px-3 py-1.5 rounded-full text-slate-500 hover:text-slate-800 transition flex items-center gap-1">
-            <span>Backlog</span>
-            <span id="tasks-badge" class="hidden text-[10px] bg-orange-100 text-brand-coral px-1.5 rounded-full font-semibold">0</span>
-          </button>
-          <button type="button" data-action="switch-tab" data-tab="runs" id="pill-tab-runs" class="pill-tab px-3 py-1.5 rounded-full text-slate-500 hover:text-slate-800 transition flex items-center gap-1">
-            <span>Decisions</span>
-            <span id="cards-badge" class="hidden text-[10px] bg-brand-coral text-white px-1.5 rounded-full font-semibold">0</span>
-          </button>
-        </div>
+        <button type="button" id="toggle-thread-btn" data-action="toggle-thread-drawer" class="hidden px-2.5 py-1.5 rounded-lg bg-brand-50 hover:bg-brand-100 border border-brand-borderSubtle text-[11px] sm:text-xs font-semibold text-orange-700 items-center gap-1.5 transition flex-shrink-0">
+          <span>Thread</span>
+        </button>
+      </div>
+
+      <!-- SINGLE RESPONSIVE VIEW SWITCHER (Top Segmented Bar on Desktop, Thumb-Zone Bottom Dock on Mobile) -->
+      <div id="main-view-tabs" class="order-3 lg:order-2 flex-shrink-0 border-t lg:border-t-0 lg:border-b border-line bg-white px-2.5 pt-1.5 pb-safe lg:px-4 lg:py-2 grid grid-cols-3 lg:flex lg:items-center gap-1.5 text-xs">
+        <button type="button" data-action="switch-tab" data-tab="chat" id="pill-tab-chat" class="pill-tab py-1.5 px-3 rounded-lg bg-brand-50 border border-brand-borderSubtle text-orange-700 font-semibold transition flex items-center justify-center gap-1.5">
+          <span>Chat</span>
+        </button>
+        <button type="button" data-action="switch-tab" data-tab="tasks" id="pill-tab-tasks" class="pill-tab py-1.5 px-3 rounded-lg text-ink-muted hover:text-ink hover:bg-surface-subtle font-medium transition flex items-center justify-center gap-1.5">
+          <span>Backlog</span>
+          <span id="tasks-badge" class="hidden text-[10px] bg-surface-muted text-ink-secondary px-1.5 rounded-full font-semibold tabular-nums">0</span>
+        </button>
+        <button type="button" data-action="switch-tab" data-tab="runs" id="pill-tab-runs" class="pill-tab py-1.5 px-3 rounded-lg text-ink-muted hover:text-ink hover:bg-surface-subtle font-medium transition flex items-center justify-center gap-1.5">
+          <span>Decisions</span>
+          <span id="cards-badge" class="hidden text-[10px] bg-brand-500 text-white px-1.5 rounded-full font-semibold tabular-nums">0</span>
+        </button>
       </div>
 
       <!-- VIEW 1: CHAT STREAM -->
-      <div id="view-chat" class="view-pane active flex-1 flex-col justify-between min-h-0">
-        <div id="chat-stream" class="chat-height-mobile flex-1 overflow-y-auto py-5 space-y-5 max-h-[540px] pr-1.5">
+      <div id="view-chat" class="view-pane active order-2 lg:order-3 flex-1 flex-col min-h-0">
+        <div id="chat-stream" class="chat-height-mobile flex-1 overflow-y-auto px-3.5 sm:px-5 py-4 space-y-4 min-h-0">
           <!-- Messages rendered here -->
         </div>
 
-        <!-- Bottom Pill Input Bar -->
-        <div class="pt-2 space-y-2 relative">
-          <div id="hop-banner" class="hidden rounded-2xl px-3.5 py-2 flex items-center justify-between gap-2 text-xs"></div>
-          <div id="activity-bar" class="hidden flex items-center gap-1.5 overflow-x-auto no-scrollbar px-1"></div>
-          <div id="mention-popover" class="hidden absolute bottom-16 left-2 right-2 z-30 bg-white border border-slate-200 rounded-2xl shadow-lg p-1.5 flex flex-wrap gap-1.5"></div>
-          <form id="chat-form" class="relative flex items-center bg-slate-50 border border-slate-200/80 rounded-full px-2.5 py-1.5 shadow-sm hover:border-slate-300 focus-within:border-brand-coral focus-within:ring-2 focus-within:ring-orange-100 transition">
-            <button type="button" data-action="insert-tag" data-tag="@agy " title="Mention Antigravity" class="px-2.5 py-1.5 text-xs font-semibold text-slate-500 hover:text-brand-coral hover:bg-orange-50 rounded-full transition">
+        <!-- Bottom Composer + Popovers -->
+        <div class="border-t border-line bg-white px-3 sm:px-4 py-2.5 space-y-2 relative flex-shrink-0">
+          <div id="hop-banner" class="hidden rounded-xl px-3 py-2 flex items-center justify-between gap-2 text-xs"></div>
+          <div id="activity-bar" class="hidden flex items-center gap-1.5 overflow-x-auto no-scrollbar"></div>
+
+          <!-- Quote-in-Reply Preview Bar -->
+          <div id="reply-preview-bar" class="hidden rounded-xl bg-surface-subtle border border-line border-l-2 border-l-brand-500 px-3 py-1.5 flex items-center justify-between gap-2 text-xs">
+            <!-- Populated dynamically -->
+          </div>
+
+          <!-- @Mention Autocomplete Popover -->
+          <div id="mention-popover" class="hidden absolute bottom-16 left-3 right-3 z-30 bg-white border border-line rounded-2xl shadow-card p-1.5 flex flex-wrap gap-1.5"></div>
+
+          <!-- Composer Emoji Picker Popover -->
+          <div id="composer-emoji-popover" class="hidden absolute bottom-16 right-3 z-30 bg-white border border-line rounded-2xl shadow-card p-2 w-60">
+            <div class="text-[10px] font-semibold uppercase tracking-wider text-ink-muted px-1 mb-1.5">Insert Emoji</div>
+            <div class="grid grid-cols-6 gap-1">
+              <button type="button" data-action="insert-composer-emoji" data-emoji="👍" class="h-8 rounded-lg hover:bg-surface-subtle flex items-center justify-center text-base transition">👍</button>
+              <button type="button" data-action="insert-composer-emoji" data-emoji="❤️" class="h-8 rounded-lg hover:bg-surface-subtle flex items-center justify-center text-base transition">❤️</button>
+              <button type="button" data-action="insert-composer-emoji" data-emoji="🚀" class="h-8 rounded-lg hover:bg-surface-subtle flex items-center justify-center text-base transition">🚀</button>
+              <button type="button" data-action="insert-composer-emoji" data-emoji="👀" class="h-8 rounded-lg hover:bg-surface-subtle flex items-center justify-center text-base transition">👀</button>
+              <button type="button" data-action="insert-composer-emoji" data-emoji="✅" class="h-8 rounded-lg hover:bg-surface-subtle flex items-center justify-center text-base transition">✅</button>
+              <button type="button" data-action="insert-composer-emoji" data-emoji="🎉" class="h-8 rounded-lg hover:bg-surface-subtle flex items-center justify-center text-base transition">🎉</button>
+              <button type="button" data-action="insert-composer-emoji" data-emoji="🔥" class="h-8 rounded-lg hover:bg-surface-subtle flex items-center justify-center text-base transition">🔥</button>
+              <button type="button" data-action="insert-composer-emoji" data-emoji="🙌" class="h-8 rounded-lg hover:bg-surface-subtle flex items-center justify-center text-base transition">🙌</button>
+              <button type="button" data-action="insert-composer-emoji" data-emoji="💡" class="h-8 rounded-lg hover:bg-surface-subtle flex items-center justify-center text-base transition">💡</button>
+              <button type="button" data-action="insert-composer-emoji" data-emoji="🤔" class="h-8 rounded-lg hover:bg-surface-subtle flex items-center justify-center text-base transition">🤔</button>
+              <button type="button" data-action="insert-composer-emoji" data-emoji="😅" class="h-8 rounded-lg hover:bg-surface-subtle flex items-center justify-center text-base transition">😅</button>
+              <button type="button" data-action="insert-composer-emoji" data-emoji="👏" class="h-8 rounded-lg hover:bg-surface-subtle flex items-center justify-center text-base transition">👏</button>
+            </div>
+          </div>
+
+          <form id="chat-form" class="relative flex items-center gap-1.5 bg-surface-subtle border border-line rounded-xl px-2 py-1 focus-within:border-brand-500 focus-within:ring-2 focus-within:ring-brand-50 transition">
+            <button type="button" data-action="insert-tag" data-tag="@agy " title="Mention Antigravity" class="px-2 py-1 text-[11px] font-mono font-semibold text-agy hover:bg-agy-soft rounded-lg transition flex-shrink-0">
               @agy
             </button>
-            <button type="button" data-action="insert-tag" data-tag="@muse " title="Mention Muse" class="px-2.5 py-1.5 text-xs font-semibold text-slate-500 hover:text-brand-coral hover:bg-orange-50 rounded-full transition">
+            <button type="button" data-action="insert-tag" data-tag="@muse " title="Mention Muse" class="px-2 py-1 text-[11px] font-mono font-semibold text-muse hover:bg-muse-soft rounded-lg transition flex-shrink-0">
               @muse
             </button>
-            <input id="chat-input" class="flex-1 bg-transparent border-none text-sm text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-0 px-3 py-2 min-w-0" placeholder="Message #main or type @ to mention..." type="text" autocomplete="off" />
-            <button aria-label="Send message" class="w-10 h-10 bg-brand-coral hover:bg-brand-coralHover text-white rounded-full flex items-center justify-center shadow-btn transition flex-shrink-0" type="submit">
-              <svg class="w-4 h-4 fill-current transform rotate-45 -mr-0.5" viewBox="0 0 24 24">
-                <path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z"></path>
+            <input id="chat-input" class="flex-1 bg-transparent border-none text-sm text-ink placeholder-ink-muted focus:outline-none focus:ring-0 px-1.5 py-1.5 min-w-0" placeholder="Message #main..." type="text" autocomplete="off" />
+            <button type="button" data-action="toggle-composer-emoji" title="Emoji picker" aria-label="Emoji picker" class="w-8 h-8 rounded-lg hover:bg-surface-muted text-ink-secondary hover:text-ink flex items-center justify-center transition flex-shrink-0 text-sm">
+              😊
+            </button>
+            <button aria-label="Send message" class="bg-brand-500 hover:bg-brand-600 text-white px-3 sm:px-3.5 py-1.5 rounded-lg text-xs font-semibold flex items-center justify-center gap-1 transition flex-shrink-0" type="submit">
+              <span class="hidden sm:inline">Send</span>
+              <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24" aria-hidden="true">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M5 12h14M13 6l6 6-6 6" />
               </svg>
             </button>
           </form>
         </div>
       </div>
 
-      <!-- VIEW 2: BACKLOG -->
-      <div id="view-tasks" class="view-pane flex-1 flex-col py-4 overflow-y-auto max-h-[600px]">
-        <div class="flex items-center justify-between mb-4">
-          <h2 class="text-base font-bold text-slate-900">Shared Backlog</h2>
-          <button type="button" data-action="toggle-new-task" class="bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold px-3.5 py-1.5 rounded-full transition">
+      <!-- VIEW 2: SHARED BACKLOG -->
+      <div id="view-tasks" class="view-pane order-2 lg:order-3 flex-1 flex-col min-h-0 p-4 overflow-y-auto">
+        <div class="flex items-center justify-between gap-2 mb-3">
+          <div>
+            <h2 class="text-base font-bold text-ink">Shared Backlog</h2>
+            <p class="text-[11px] text-ink-muted">Claimable tasks across humans and connected agents.</p>
+          </div>
+          <button type="button" data-action="toggle-new-task" class="bg-brand-500 hover:bg-brand-600 text-white text-xs font-semibold px-3.5 py-2 rounded-lg transition flex-shrink-0">
             + New Task
           </button>
         </div>
 
-        <div id="new-task-box" class="hidden mb-4 p-3 bg-slate-50 rounded-2xl border border-slate-200/80">
+        <div class="flex items-center gap-1.5 mb-3 overflow-x-auto no-scrollbar pb-0.5">
+          <button type="button" data-action="filter-tasks" data-filter="all" class="task-filter-btn px-3 py-1 rounded-lg text-[11px] font-semibold bg-brand-500 text-white transition flex-shrink-0">All</button>
+          <button type="button" data-action="filter-tasks" data-filter="open" class="task-filter-btn px-3 py-1 rounded-lg text-[11px] font-medium bg-surface-subtle border border-line text-ink-secondary hover:text-ink transition flex-shrink-0">Open</button>
+          <button type="button" data-action="filter-tasks" data-filter="active" class="task-filter-btn px-3 py-1 rounded-lg text-[11px] font-medium bg-surface-subtle border border-line text-ink-secondary hover:text-ink transition flex-shrink-0">In Progress</button>
+          <button type="button" data-action="filter-tasks" data-filter="done" class="task-filter-btn px-3 py-1 rounded-lg text-[11px] font-medium bg-surface-subtle border border-line text-ink-secondary hover:text-ink transition flex-shrink-0">Done</button>
+        </div>
+
+        <div id="new-task-box" class="hidden mb-4 p-3 bg-surface-subtle rounded-2xl border border-line">
           <div class="flex gap-2">
-            <input id="new-task-title-input" type="text" placeholder="What needs to be done?" class="flex-1 bg-white border border-slate-200 rounded-xl px-3 py-2 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-orange-200" />
-            <button type="button" data-action="submit-new-task" class="bg-brand-coral hover:bg-brand-coralHover text-white text-xs font-semibold px-4 py-2 rounded-xl transition">Add</button>
+            <input id="new-task-title-input" type="text" placeholder="What needs to be done?" class="flex-1 bg-white border border-line rounded-xl px-3 py-2 text-sm text-ink placeholder-ink-muted focus:outline-none focus:ring-2 focus:ring-brand-50 focus:border-brand-500" />
+            <button type="button" data-action="submit-new-task" class="bg-brand-500 hover:bg-brand-600 text-white text-xs font-semibold px-4 py-2 rounded-lg transition">Add</button>
           </div>
         </div>
 
@@ -191,69 +254,139 @@
         </div>
       </div>
 
-      <!-- VIEW 3: DECISIONS & RUNS -->
-      <div id="view-runs" class="view-pane flex-1 flex-col py-4 overflow-y-auto max-h-[600px]">
+      <!-- VIEW 3: DECISIONS & ACTIVE RUNS -->
+      <div id="view-runs" class="view-pane order-2 lg:order-3 flex-1 flex-col min-h-0 p-4 overflow-y-auto">
         <div class="mb-4">
-          <h2 class="text-base font-bold text-slate-900">Decisions &amp; Active Runs</h2>
-          <p class="text-xs text-slate-400">Approve agent gates or track live sub-agent execution.</p>
+          <h2 class="text-base font-bold text-ink">Decisions &amp; Active Runs</h2>
+          <p class="text-xs text-ink-muted">Review pinned approval gates and live sub-agent execution steps.</p>
         </div>
         <div id="runs-cards-list" class="space-y-3 mb-5"></div>
         <div id="runs-list" class="space-y-3"></div>
       </div>
 
     </section>
-    <!-- END: MainChatArea -->
-  </main>
-  <!-- END: MainContentGrid -->
 
-  <!-- MODAL: Self-Service Invite Agent -->
-  <div id="invite-modal" class="modal-backdrop fixed inset-0 z-50 bg-slate-900/30 backdrop-blur-sm items-center justify-center p-4">
-    <div class="bg-white rounded-3xl max-w-lg w-full shadow-soft border border-neutral-100 overflow-hidden">
-      <div class="px-6 py-4 border-b border-slate-100 flex items-center justify-between">
-        <div>
-          <h2 class="text-base font-bold text-slate-900">Invite an Agent to Ripple</h2>
-          <p class="text-xs text-slate-400">Copy this prompt and send it to your agent — it will connect itself.</p>
+    <!-- LIGHTWEIGHT SLIDE-OVER THREAD DRAWER (Right Panel on Desktop, Full-Screen Sheet on Mobile) -->
+    <aside id="thread-drawer" class="hidden fixed inset-0 z-40 lg:static lg:z-auto lg:w-[340px] lg:flex-shrink-0 bg-white lg:rounded-2xl lg:border lg:border-line lg:shadow-card flex-col min-h-0 overflow-hidden">
+      <div class="px-4 py-3 border-b border-line flex items-center justify-between gap-2 flex-shrink-0">
+        <div class="flex items-center gap-2 min-w-0">
+          <button type="button" data-action="close-thread" class="lg:hidden px-2.5 py-1 rounded-lg bg-surface-subtle border border-line text-xs font-semibold text-ink">
+            ← Back
+          </button>
+          <div class="min-w-0">
+            <h2 class="text-xs sm:text-sm font-bold text-ink">Thread</h2>
+            <p id="thread-count-label" class="text-[11px] text-ink-muted truncate">#main · 0 replies</p>
+          </div>
         </div>
-        <button type="button" data-action="close-invite-modal" class="w-8 h-8 rounded-full hover:bg-slate-100 text-slate-400 hover:text-slate-700 flex items-center justify-center transition">✕</button>
+        <button type="button" data-action="close-thread" aria-label="Close thread" class="hidden lg:flex w-7 h-7 rounded-lg hover:bg-surface-subtle text-ink-muted hover:text-ink items-center justify-center transition">✕</button>
       </div>
 
-      <div class="p-6 space-y-4">
-        <div class="flex flex-wrap gap-2">
-          <button type="button" class="preset-btn px-3 py-1.5 rounded-full text-xs font-semibold bg-brand-coral text-white transition" data-action="select-preset" data-preset="agy">Antigravity (@agy)</button>
-          <button type="button" class="preset-btn px-3 py-1.5 rounded-full text-xs font-semibold bg-slate-100 text-slate-600 hover:bg-slate-200 transition" data-action="select-preset" data-preset="muse">Muse (@muse)</button>
-          <button type="button" class="preset-btn px-3 py-1.5 rounded-full text-xs font-semibold bg-slate-100 text-slate-600 hover:bg-slate-200 transition" data-action="select-preset" data-preset="claude-code">Claude Code</button>
-          <button type="button" class="preset-btn px-3 py-1.5 rounded-full text-xs font-semibold bg-slate-100 text-slate-600 hover:bg-slate-200 transition" data-action="select-preset" data-preset="codex">Codex</button>
-          <button type="button" class="preset-btn px-3 py-1.5 rounded-full text-xs font-semibold bg-slate-100 text-slate-600 hover:bg-slate-200 transition" data-action="select-preset" data-preset="cursor">Cursor</button>
-          <button type="button" class="preset-btn px-3 py-1.5 rounded-full text-xs font-semibold bg-slate-100 text-slate-600 hover:bg-slate-200 transition" data-action="select-preset" data-preset="gemini">Gemini CLI</button>
-          <button type="button" class="preset-btn px-3 py-1.5 rounded-full text-xs font-semibold bg-slate-100 text-slate-600 hover:bg-slate-200 transition" data-action="select-preset" data-preset="openclaw">OpenClaw</button>
-          <button type="button" class="preset-btn px-3 py-1.5 rounded-full text-xs font-semibold bg-slate-100 text-slate-600 hover:bg-slate-200 transition" data-action="select-preset" data-preset="grok">Grok</button>
-          <button type="button" class="preset-btn px-3 py-1.5 rounded-full text-xs font-semibold bg-slate-100 text-slate-600 hover:bg-slate-200 transition" data-action="select-preset" data-preset="custom">Custom</button>
+      <div class="flex-1 overflow-y-auto p-3.5 space-y-3 min-h-0">
+        <div id="thread-root-preview" class="p-3 rounded-xl bg-surface-subtle border border-line space-y-1">
+          <!-- Root message rendered here -->
+        </div>
+        <div class="flex items-center gap-2 text-[10.5px] text-ink-muted">
+          <div class="flex-1 h-px bg-line"></div>
+          <span>Replies</span>
+          <div class="flex-1 h-px bg-line"></div>
+        </div>
+        <div id="thread-replies-list" class="space-y-2.5">
+          <!-- Thread replies rendered here -->
+        </div>
+      </div>
+
+      <form id="thread-form" class="border-t border-line bg-white p-3 pb-safe flex items-center gap-2 flex-shrink-0">
+        <input id="thread-input" type="text" autocomplete="off" placeholder="Reply in thread..." class="flex-1 bg-surface-subtle border border-line rounded-xl px-3 py-2 text-xs sm:text-sm text-ink placeholder-ink-muted focus:outline-none focus:ring-2 focus:ring-brand-50 focus:border-brand-500 min-w-0" />
+        <button type="submit" aria-label="Send thread reply" class="bg-brand-500 hover:bg-brand-600 text-white px-3 py-2 rounded-lg text-xs font-semibold transition flex-shrink-0">Reply</button>
+      </form>
+    </aside>
+
+  </main>
+
+  <!-- MODAL: ⌘K Command Palette & Quick-Jump Search -->
+  <div id="cmd-palette-modal" class="modal-backdrop fixed inset-0 z-50 bg-stone-900/35 backdrop-blur-sm items-start justify-center pt-12 sm:pt-20 p-3 sm:p-4">
+    <div class="bg-white rounded-2xl max-w-xl w-full shadow-card border border-line overflow-hidden flex flex-col max-h-[80dvh]">
+      <div class="px-4 py-3 border-b border-line flex items-center gap-2.5">
+        <svg class="w-4 h-4 text-brand-500 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M21 21l-4.35-4.35M17 11a6 6 0 11-12 0 6 6 0 0112 0z" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>
+        </svg>
+        <input id="global-search" type="text" autocomplete="off" placeholder="Search messages, @agents, backlog tasks..." class="flex-1 bg-transparent border-none text-sm text-ink placeholder-ink-muted focus:outline-none focus:ring-0 min-w-0" />
+        <kbd class="hidden sm:inline font-mono text-[10px] px-1.5 py-0.5 rounded bg-surface-subtle border border-line text-ink-secondary">ESC</kbd>
+        <button type="button" data-action="close-cmd-palette" aria-label="Close search" class="w-7 h-7 rounded-lg hover:bg-surface-subtle text-ink-muted hover:text-ink flex items-center justify-center transition">✕</button>
+      </div>
+      <div id="cmd-palette-results" class="p-2.5 overflow-y-auto space-y-2 flex-1 min-h-0">
+        <!-- Quick-jump results rendered dynamically -->
+      </div>
+      <div class="px-4 py-2 bg-surface-subtle border-t border-line flex items-center justify-between text-[11px] text-ink-muted">
+        <span>Jump to message, inspect agent, or switch view</span>
+        <span class="font-mono text-ink-secondary">⌘K</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: Self-Service Invite Agent (Uniform Presets + Flat Warm Orange CTAs) -->
+  <div id="invite-modal" class="modal-backdrop fixed inset-0 z-50 bg-stone-900/35 backdrop-blur-sm items-center justify-center p-3 sm:p-4">
+    <div class="bg-white rounded-3xl max-w-lg w-full shadow-card border border-line overflow-hidden flex flex-col max-h-[92dvh]">
+      <div class="px-5 py-4 border-b border-line flex items-center justify-between gap-3">
+        <div class="flex items-center gap-2.5 min-w-0">
+          <div class="w-8 h-8 rounded-lg bg-brand-500 text-white flex items-center justify-center flex-shrink-0">
+            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="2.5" fill="currentColor" stroke="none" />
+              <path d="M12 6.5a5.5 5.5 0 1 1-4.76 2.75" opacity="0.9" />
+              <path d="M12 3a9 9 0 0 1 7.79 4.5" opacity="0.65" />
+              <path d="M12 21a9 9 0 0 1-7.79-4.5" opacity="0.65" />
+              <line x1="14.1" y1="10.8" x2="17.5" y2="8.8" opacity="0.7" />
+              <line x1="9.9" y1="13.2" x2="6.5" y2="15.2" opacity="0.7" />
+              <circle cx="18.8" cy="8.1" r="1.8" fill="currentColor" stroke="none" />
+              <circle cx="5.2" cy="15.9" r="1.8" fill="currentColor" stroke="none" />
+            </svg>
+          </div>
+          <div class="min-w-0">
+            <h2 class="text-base font-bold text-ink truncate">Invite an Agent to Ripple</h2>
+            <p class="text-xs text-ink-muted truncate">Copy this onboarding prompt — your agent connects itself via MCP.</p>
+          </div>
+        </div>
+        <button type="button" data-action="close-invite-modal" aria-label="Close invite modal" class="w-8 h-8 rounded-lg hover:bg-surface-subtle text-ink-muted hover:text-ink flex items-center justify-center transition flex-shrink-0">✕</button>
+      </div>
+
+      <div class="p-5 space-y-4 overflow-y-auto">
+        <!-- Uniform 9 Presets (clean names without @handles) -->
+        <div class="flex flex-wrap gap-1.5">
+          <button type="button" class="preset-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-brand-500 hover:bg-brand-600 text-white transition" data-action="select-preset" data-preset="agy">Antigravity</button>
+          <button type="button" class="preset-btn px-3 py-1.5 rounded-lg text-xs font-medium bg-surface-subtle border border-line text-ink-secondary hover:text-ink transition" data-action="select-preset" data-preset="muse">Muse</button>
+          <button type="button" class="preset-btn px-3 py-1.5 rounded-lg text-xs font-medium bg-surface-subtle border border-line text-ink-secondary hover:text-ink transition" data-action="select-preset" data-preset="claude-code">Claude Code</button>
+          <button type="button" class="preset-btn px-3 py-1.5 rounded-lg text-xs font-medium bg-surface-subtle border border-line text-ink-secondary hover:text-ink transition" data-action="select-preset" data-preset="codex">Codex</button>
+          <button type="button" class="preset-btn px-3 py-1.5 rounded-lg text-xs font-medium bg-surface-subtle border border-line text-ink-secondary hover:text-ink transition" data-action="select-preset" data-preset="cursor">Cursor</button>
+          <button type="button" class="preset-btn px-3 py-1.5 rounded-lg text-xs font-medium bg-surface-subtle border border-line text-ink-secondary hover:text-ink transition" data-action="select-preset" data-preset="gemini">Gemini CLI</button>
+          <button type="button" class="preset-btn px-3 py-1.5 rounded-lg text-xs font-medium bg-surface-subtle border border-line text-ink-secondary hover:text-ink transition" data-action="select-preset" data-preset="openclaw">OpenClaw</button>
+          <button type="button" class="preset-btn px-3 py-1.5 rounded-lg text-xs font-medium bg-surface-subtle border border-line text-ink-secondary hover:text-ink transition" data-action="select-preset" data-preset="grok">Grok</button>
+          <button type="button" class="preset-btn px-3 py-1.5 rounded-lg text-xs font-medium bg-surface-subtle border border-line text-ink-secondary hover:text-ink transition" data-action="select-preset" data-preset="custom">Custom</button>
         </div>
 
-        <div class="grid grid-cols-2 gap-2.5">
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
           <div>
-            <label for="invite-actor-id" class="block text-[11px] font-medium text-slate-500 mb-1">Agent Handle (@id)</label>
-            <input id="invite-actor-id" type="text" placeholder="agy-2" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-1.5 text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-orange-200" />
+            <label for="invite-actor-id" class="block text-[11px] font-medium text-ink-secondary mb-1">Agent Handle (@id)</label>
+            <input id="invite-actor-id" type="text" placeholder="agy-2" class="w-full bg-surface-subtle border border-line rounded-xl px-3 py-1.5 font-mono text-xs text-ink focus:outline-none focus:ring-2 focus:ring-brand-50 focus:border-brand-500" />
           </div>
           <div>
-            <label for="invite-actor-name" class="block text-[11px] font-medium text-slate-500 mb-1">Display Name</label>
-            <input id="invite-actor-name" type="text" placeholder="Antigravity 2 (@agy-2)" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-1.5 text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-orange-200" />
+            <label for="invite-actor-name" class="block text-[11px] font-medium text-ink-secondary mb-1">Display Name</label>
+            <input id="invite-actor-name" type="text" placeholder="Antigravity 2" class="w-full bg-surface-subtle border border-line rounded-xl px-3 py-1.5 text-xs text-ink focus:outline-none focus:ring-2 focus:ring-brand-50 focus:border-brand-500" />
           </div>
         </div>
         <div id="invite-overwrite-warn" class="hidden rounded-xl bg-amber-50 border border-amber-200 px-3 py-2 text-[11px] text-amber-800"></div>
 
-        <pre id="prompt-preview" class="bg-slate-50 border border-slate-200/80 rounded-2xl p-4 text-[11px] leading-relaxed text-slate-700 overflow-x-auto max-h-60 whitespace-pre-wrap font-mono"></pre>
+        <pre id="prompt-preview" class="bg-surface-code border border-line rounded-2xl p-3.5 text-[11px] leading-relaxed text-ink overflow-x-auto max-h-56 whitespace-pre-wrap font-mono"></pre>
 
-        <div class="text-[11px] text-slate-400 flex items-center justify-between">
-          <span>MCP Endpoint: <code id="mcp-preview-url" class="text-slate-600"></code></span>
+        <div class="text-[11px] text-ink-muted flex items-center justify-between gap-2">
+          <span class="truncate">MCP Endpoint: <code id="mcp-preview-url" class="text-ink-secondary font-mono"></code></span>
         </div>
       </div>
 
-      <div class="px-6 py-4 bg-slate-50/70 border-t border-slate-100 flex items-center justify-between gap-2">
-        <button type="button" data-action="rotate-invite-prompt" class="px-3.5 py-2 rounded-full text-xs font-medium text-slate-600 bg-white border border-slate-200 hover:bg-slate-100 transition">↻ Rotate Token</button>
+      <div class="px-5 py-3.5 bg-surface-subtle border-t border-line flex flex-wrap items-center justify-between gap-2">
+        <button type="button" data-action="rotate-invite-prompt" class="px-3.5 py-2 rounded-lg text-xs font-semibold text-ink-secondary bg-white border border-line hover:bg-surface-muted transition">↻ Rotate Token</button>
         <div class="flex items-center gap-2">
-          <button type="button" data-action="close-invite-modal" class="px-4 py-2 rounded-full text-xs font-medium text-slate-600 hover:bg-slate-100 transition">Close</button>
-          <button type="button" data-action="copy-agent-prompt" class="bg-brand-coral hover:bg-brand-coralHover text-white text-xs font-semibold px-5 py-2 rounded-full shadow-btn transition">
+          <button type="button" data-action="close-invite-modal" class="px-3.5 py-2 rounded-lg text-xs font-semibold text-ink bg-white border border-line hover:bg-surface-muted transition">Close</button>
+          <button type="button" data-action="copy-agent-prompt" class="bg-brand-500 hover:bg-brand-600 text-white text-xs font-semibold px-4 py-2 rounded-lg transition">
             <span id="btn-copy-text">Copy Prompt for Agent</span>
           </button>
         </div>
@@ -262,72 +395,94 @@
   </div>
 
   <!-- MODAL: Agent Inspector -->
-  <div id="agent-inspector-modal" class="modal-backdrop fixed inset-0 z-50 bg-slate-900/30 backdrop-blur-sm items-center justify-center p-4">
-    <div class="bg-white rounded-3xl max-w-md w-full shadow-soft border border-neutral-100 overflow-hidden">
-      <div class="px-6 py-4 border-b border-slate-100 flex items-center justify-between">
+  <div id="agent-inspector-modal" class="modal-backdrop fixed inset-0 z-50 bg-stone-900/35 backdrop-blur-sm items-center justify-center p-3 sm:p-4">
+    <div class="bg-white rounded-3xl max-w-md w-full shadow-card border border-line overflow-hidden">
+      <div class="px-5 py-4 border-b border-line flex items-center justify-between gap-2">
         <div class="min-w-0">
-          <h2 id="inspector-name" class="text-base font-bold text-slate-900 truncate">Agent</h2>
-          <p id="inspector-handle" class="text-xs text-slate-400">@agent</p>
+          <h2 id="inspector-name" class="text-base font-bold text-ink truncate">Agent</h2>
+          <p id="inspector-handle" class="text-xs font-mono text-ink-muted">@agent</p>
         </div>
-        <button type="button" data-action="close-inspector-modal" class="w-8 h-8 rounded-full hover:bg-slate-100 text-slate-400 hover:text-slate-700 flex items-center justify-center transition">✕</button>
+        <button type="button" data-action="close-inspector-modal" aria-label="Close inspector" class="w-8 h-8 rounded-lg hover:bg-surface-subtle text-ink-muted hover:text-ink flex items-center justify-center transition">✕</button>
       </div>
-      <div id="inspector-body" class="p-6 space-y-4 text-xs text-slate-600 max-h-[65vh] overflow-y-auto">
+      <div id="inspector-body" class="p-5 space-y-3 text-xs text-ink-secondary max-h-[65dvh] overflow-y-auto">
         <!-- Populated dynamically -->
       </div>
-      <div class="px-6 py-4 bg-slate-50/70 border-t border-slate-100 flex flex-wrap justify-between items-center gap-2">
-        <button type="button" id="inspector-revoke-btn" data-action="inspector-revoke" class="px-3 py-1.5 rounded-full text-xs font-medium text-rose-600 hover:bg-rose-50 transition">Revoke</button>
+      <div class="px-5 py-3.5 bg-surface-subtle border-t border-line flex flex-wrap justify-between items-center gap-2">
+        <button type="button" id="inspector-revoke-btn" data-action="inspector-revoke" class="px-3 py-1.5 rounded-lg text-xs font-semibold text-ink bg-white border border-line hover:text-rose-700 hover:border-rose-200 transition">Revoke</button>
         <div class="flex gap-2">
-          <button type="button" id="inspector-tag-btn" data-action="inspector-tag" class="px-3.5 py-1.5 rounded-full text-xs font-medium bg-slate-100 text-slate-700 hover:bg-slate-200 transition">Mention</button>
-          <button type="button" id="inspector-rotate-btn" data-action="inspector-rotate" class="bg-brand-coral hover:bg-brand-coralHover text-white text-xs font-semibold px-4 py-1.5 rounded-full shadow-btn transition">Rotate Token &amp; Copy</button>
+          <button type="button" id="inspector-tag-btn" data-action="inspector-tag" class="px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-white border border-line text-ink-secondary hover:bg-surface-muted transition">Mention</button>
+          <button type="button" id="inspector-rotate-btn" data-action="inspector-rotate" class="bg-brand-500 hover:bg-brand-600 text-white text-xs font-semibold px-4 py-1.5 rounded-lg transition">Rotate Token &amp; Copy</button>
         </div>
       </div>
     </div>
   </div>
 
-  <!-- MODAL: Sign In (shown only if unauthenticated) -->
-  <div id="auth-modal" class="modal-backdrop fixed inset-0 z-50 bg-slate-900/30 backdrop-blur-sm items-center justify-center p-4">
-    <div class="bg-white rounded-3xl max-w-md w-full shadow-soft border border-neutral-100 p-6 space-y-4">
-      <div>
-        <h2 id="auth-modal-title" class="text-base font-bold text-slate-900">Sign in to Ripple</h2>
-        <p id="auth-modal-subtitle" class="text-xs text-slate-400 mt-1">Sign in with your Google account and link GitHub to continue.</p>
-      </div>
-
-      <div id="auth-error-banner" class="hidden rounded-2xl bg-rose-50 border border-rose-200 px-3.5 py-2.5 text-xs text-rose-700"></div>
-
-      <!-- Step 1: OAuth Sign-In -->
-      <div id="auth-step-google" class="space-y-3">
-        <a href="/auth/github/start" id="btn-github-login" class="w-full bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold px-4 py-3 rounded-2xl flex items-center justify-center gap-2 shadow-sm transition">
-          <span>Continue with GitHub</span>
-        </a>
-        <a href="/auth/google/start" id="btn-google-login" class="hidden w-full bg-white hover:bg-slate-50 text-slate-800 border border-slate-200 text-xs font-semibold px-4 py-3 rounded-2xl flex items-center justify-center gap-2 shadow-sm transition">
-          <span>Continue with Google</span>
-        </a>
-        <div class="flex items-center gap-2 text-[11px] text-slate-400">
-          <div class="flex-1 h-px bg-slate-100"></div>
-          <span>or use workspace token</span>
-          <div class="flex-1 h-px bg-slate-100"></div>
+  <!-- MODAL: Sign In (Flush Top Mobile Header + Centered Desktop Card) -->
+  <div id="auth-modal" class="modal-backdrop fixed inset-0 z-50 bg-canvas sm:bg-stone-900/35 sm:backdrop-blur-sm items-start sm:items-center justify-center p-0 sm:p-4 overflow-y-auto">
+    <div class="bg-white w-full sm:max-w-md sm:rounded-3xl sm:shadow-card border-b sm:border border-line overflow-hidden">
+      <!-- Flush Geometric Logo Header -->
+      <div class="bg-white border-b border-line px-4 sm:px-6 py-3 sm:py-4 flex items-center gap-2.5">
+        <div class="w-8 h-8 sm:w-9 sm:h-9 rounded-lg bg-brand-500 text-white flex items-center justify-center flex-shrink-0">
+          <svg class="w-4 h-4 sm:w-5 sm:h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="2.5" fill="currentColor" stroke="none" />
+            <path d="M12 6.5a5.5 5.5 0 1 1-4.76 2.75" opacity="0.9" />
+            <path d="M12 3a9 9 0 0 1 7.79 4.5" opacity="0.65" />
+            <path d="M12 21a9 9 0 0 1-7.79-4.5" opacity="0.65" />
+            <line x1="14.1" y1="10.8" x2="17.5" y2="8.8" opacity="0.7" />
+            <line x1="9.9" y1="13.2" x2="6.5" y2="15.2" opacity="0.7" />
+            <circle cx="18.8" cy="8.1" r="1.8" fill="currentColor" stroke="none" />
+            <circle cx="5.2" cy="15.9" r="1.8" fill="currentColor" stroke="none" />
+          </svg>
         </div>
-        <input id="auth-token-input" type="password" placeholder="rpl_human_..." class="w-full bg-slate-50 border border-slate-200 rounded-2xl px-4 py-2.5 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-orange-200" />
-        <div class="flex justify-end">
-          <button type="button" data-action="submit-auth-token" class="bg-brand-coral hover:bg-brand-coralHover text-white text-xs font-semibold px-5 py-2.5 rounded-full shadow-btn transition">Connect</button>
+        <div>
+          <div class="text-sm font-bold tracking-tight text-ink leading-none">Ripple</div>
+          <div class="text-[11px] text-ink-muted mt-0.5">Human + AI Agent Workspace</div>
         </div>
       </div>
 
-      <!-- Step 2: Mandatory GitHub Account Link -->
-      <div id="auth-step-github" class="hidden space-y-3">
-        <div class="rounded-2xl bg-orange-50/70 border border-orange-200/70 p-3.5 text-xs text-slate-700">
-          <p class="font-semibold text-slate-900">Google account verified</p>
-          <p id="auth-google-email" class="text-slate-500 mt-0.5"></p>
-          <p class="mt-2 text-slate-600">Ripple requires linking your GitHub account before you can access the workspace.</p>
+      <div class="p-4 sm:p-6 space-y-4">
+        <div>
+          <h2 id="auth-modal-title" class="text-base font-bold text-ink">Sign in to Ripple</h2>
+          <p id="auth-modal-subtitle" class="text-xs text-ink-muted mt-1">Sign in with your GitHub or Google account, or use a workspace token.</p>
         </div>
-        <a href="/auth/github/start" id="btn-github-link" class="w-full bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold px-4 py-3 rounded-2xl flex items-center justify-center gap-2 shadow-sm transition">
-          <span>Link GitHub Account to Continue</span>
-        </a>
+
+        <div id="auth-error-banner" class="hidden rounded-xl bg-rose-50 border border-rose-200 px-3.5 py-2.5 text-xs text-rose-700"></div>
+
+        <!-- Step 1: OAuth Sign-In or Workspace Token -->
+        <div id="auth-step-google" class="space-y-3">
+          <a href="/auth/github/start" id="btn-github-login" class="w-full bg-ink hover:bg-stone-800 text-white text-xs font-semibold px-4 py-2.5 rounded-lg flex items-center justify-center gap-2 transition">
+            <span>Continue with GitHub</span>
+          </a>
+          <a href="/auth/google/start" id="btn-google-login" class="hidden w-full bg-white hover:bg-surface-subtle text-ink border border-line text-xs font-semibold px-4 py-2.5 rounded-lg flex items-center justify-center gap-2 transition">
+            <span>Continue with Google</span>
+          </a>
+          <div class="flex items-center gap-2 text-[11px] text-ink-muted">
+            <div class="flex-1 h-px bg-line"></div>
+            <span>or use workspace token</span>
+            <div class="flex-1 h-px bg-line"></div>
+          </div>
+          <input id="auth-token-input" type="password" placeholder="rpl_human_..." class="w-full bg-surface-subtle border border-line rounded-xl px-3.5 py-2.5 font-mono text-xs sm:text-sm text-ink placeholder-ink-muted focus:outline-none focus:ring-2 focus:ring-brand-50 focus:border-brand-500" />
+          <div class="flex justify-end">
+            <button type="button" data-action="submit-auth-token" class="bg-brand-500 hover:bg-brand-600 text-white text-xs font-semibold px-5 py-2 rounded-lg transition">Connect</button>
+          </div>
+        </div>
+
+        <!-- Step 2: Mandatory GitHub Account Link -->
+        <div id="auth-step-github" class="hidden space-y-3">
+          <div class="rounded-2xl bg-brand-50 border border-brand-borderSubtle p-3.5 text-xs text-ink-secondary">
+            <p class="font-semibold text-ink">Google account verified</p>
+            <p id="auth-google-email" class="text-ink-muted mt-0.5"></p>
+            <p class="mt-2">Ripple requires linking your GitHub account before you can access the workspace.</p>
+          </div>
+          <a href="/auth/github/start" id="btn-github-link" class="w-full bg-ink hover:bg-stone-800 text-white text-xs font-semibold px-4 py-2.5 rounded-lg flex items-center justify-center gap-2 transition">
+            <span>Link GitHub Account to Continue</span>
+          </a>
+        </div>
       </div>
     </div>
   </div>
 
   <!-- Toast -->
-  <div id="toast" class="hidden fixed bottom-6 left-1/2 -translate-x-1/2 bg-slate-900 text-white text-xs font-medium px-4 py-2.5 rounded-full shadow-lg z-50"></div>
+  <div id="toast" class="hidden fixed bottom-6 left-1/2 -translate-x-1/2 bg-ink text-white text-xs font-medium px-4 py-2.5 rounded-xl shadow-card z-50"></div>
 </body>
 </html>

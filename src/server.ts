@@ -1601,6 +1601,7 @@ export function createRippleApp(
         scopeId: c.req.param('scopeId'),
         body: body.body,
         replyToId: body.replyToId ?? body.reply_to_id,
+        threadRootId: body.threadRootId ?? body.thread_root_id,
         runId: body.runId ?? body.run_id,
         itemId: body.itemId ?? body.item_id,
         sendToAgent: Boolean(body.sendToAgent ?? body.send_to_agent),
@@ -1608,6 +1609,28 @@ export function createRippleApp(
       }),
       201,
     );
+  });
+  api.patch('/threads/:scopeKind/:scopeId/messages/:msgId', async (c) => {
+    const p = c.get('principal');
+    const body = await c.req.json().catch(() => ({}));
+    const updated = await engine.editThreadMessage(p, {
+      scopeKind: c.req.param('scopeKind'),
+      scopeId: c.req.param('scopeId'),
+      msgId: c.req.param('msgId'),
+      body: body.body,
+    });
+    return c.json(updated);
+  });
+  api.post('/threads/:scopeKind/:scopeId/messages/:msgId/reactions', async (c) => {
+    const p = c.get('principal');
+    const body = await c.req.json().catch(() => ({}));
+    const res = await engine.toggleReaction(p, {
+      scopeKind: c.req.param('scopeKind'),
+      scopeId: c.req.param('scopeId'),
+      msgId: c.req.param('msgId'),
+      emoji: body.emoji,
+    });
+    return c.json(res);
   });
   api.post('/threads/:scopeKind/:scopeId/messages/:msgId/ack', async (c) => {
     const p = c.get('principal');

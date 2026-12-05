@@ -11,14 +11,20 @@ describe('PostgresStore schema & integration invariants', () => {
     const sql = await fs.readFile(path.resolve('db/migrations/001_init.sql'), 'utf8');
     const pgTs = await fs.readFile(path.resolve('src/store/postgres.ts'), 'utf8');
 
-    // Schema must include observability columns and user_accounts
+    // Schema must include observability columns, user_accounts, and rich messaging columns
     assert.match(sql, /\bactivity_state\s+TEXT\b/);
     assert.match(sql, /\berror_detail\s+TEXT\b/);
+    assert.match(sql, /\bthread_root_id\s+TEXT\b/);
+    assert.match(sql, /\breactions\s+JSONB\b/);
+    assert.match(sql, /\bedited_at\s+TIMESTAMPTZ\b/);
     assert.match(sql, /CREATE TABLE IF NOT EXISTS user_accounts\b/);
 
     // PostgresStore.init must include idempotent ALTER TABLE migrations for live DBs
     assert.match(pgTs, /ALTER TABLE tokens ADD COLUMN IF NOT EXISTS activity_state TEXT/);
     assert.match(pgTs, /ALTER TABLE tokens ADD COLUMN IF NOT EXISTS error_detail TEXT/);
+    assert.match(pgTs, /ALTER TABLE thread_messages ADD COLUMN IF NOT EXISTS thread_root_id TEXT/);
+    assert.match(pgTs, /ALTER TABLE thread_messages ADD COLUMN IF NOT EXISTS reactions JSONB/);
+    assert.match(pgTs, /ALTER TABLE thread_messages ADD COLUMN IF NOT EXISTS edited_at TIMESTAMPTZ/);
 
     // saveToken INSERT column count must match VALUES ($1..$17)
     const insertMatch = pgTs.match(/INSERT INTO tokens \(([^)]+)\)\s+VALUES \(([^)]+)\)/);
@@ -28,6 +34,16 @@ describe('PostgresStore schema & integration invariants', () => {
     assert.equal(cols.length, placeholders.length, `Column count (${cols.length}) != placeholder count (${placeholders.length})`);
     assert.ok(cols.includes('activity_state'));
     assert.ok(cols.includes('error_detail'));
+
+    // createThreadMessage INSERT column count must match VALUES ($1..$19)
+    const msgInsertMatch = pgTs.match(/INSERT INTO thread_messages \(([^)]+)\)\s+VALUES \(([^)]+)\)/);
+    assert.ok(msgInsertMatch, 'Could not find INSERT INTO thread_messages statement');
+    const msgCols = msgInsertMatch[1].split(',').map((s) => s.trim()).filter(Boolean);
+    const msgPlaceholders = msgInsertMatch[2].split(',').map((s) => s.trim()).filter(Boolean);
+    assert.equal(msgCols.length, msgPlaceholders.length, `thread_messages column count (${msgCols.length}) != placeholder count (${msgPlaceholders.length})`);
+    assert.ok(msgCols.includes('thread_root_id'));
+    assert.ok(msgCols.includes('reactions'));
+    assert.ok(msgCols.includes('edited_at'));
   });
 
   const pgUrl = process.env.TEST_DATABASE_URL || process.env.DATABASE_URL;
@@ -81,7 +97,7 @@ describe('PostgresStore schema & integration invariants', () => {
         assert.equal(recP.errorDetail, undefined);
         assert.equal(recP.online, true);
 
-        // Post messages & verify delta inbox in Postgres
+        // Post root message & verify delta inbox in Postgres
         const msg = await engine.postThreadMessage(human.principal, {
           scopeKind: 'workspace',
           scopeId: 'main',
@@ -91,6 +107,42 @@ describe('PostgresStore schema & integration invariants', () => {
         assert.equal(inbox.unreadMentions.length, 1);
         assert.equal(inbox.unreadMentions[0].id, msg.message.id);
         assert.equal(inbox.dialogueHealth.maxAgentHops, null);
+
+        // Side-thread reply, quote-in-reply, inline edit, and reaction toggle in real Postgres
+        const reply = await engine.postThreadMessage(agy.principal, {
+          scopeKind: 'workspace',
+          scopeId: 'main',
+          body: 'Tests running cleanly in thread',
+          threadRootId: msg.message.id,
+          replyToId: msg.message.id,
+        });
+        const edited = await engine.editThreadMessage(human.principal, {
+          msgId: msg.message.id,
+          body: 'Hey @agy run full CI suite',
+        });
+        assert.ok(edited.editedAt);
+        const rxAdded = await engine.toggleReaction(human.principal, {
+          msgId: reply.message.id,
+          emoji: '🚀',
+        });
+        assert.equal(rxAdded.added, true);
+        assert.equal(rxAdded.message.reactions?.length, 1);
+
+        const persisted = await store.listThreadMessages(wsId, 'workspace', 'main');
+        const pRoot = persisted.find((m) => m.id === msg.message.id);
+        const pReply = persisted.find((m) => m.id === reply.message.id);
+        assert.equal(pRoot?.body, 'Hey @agy run full CI suite');
+        assert.ok(pRoot?.editedAt);
+        assert.equal(pReply?.threadRootId, msg.message.id);
+        assert.equal(pReply?.replyToId, msg.message.id);
+        assert.equal(pReply?.reactions?.[0]?.emoji, '🚀');
+
+        const rxRemoved = await engine.toggleReaction(human.principal, {
+          msgId: reply.message.id,
+          emoji: '🚀',
+        });
+        assert.equal(rxRemoved.added, false);
+        assert.equal(rxRemoved.message.reactions?.length, 0);
       } finally {
         await store.close();
       }

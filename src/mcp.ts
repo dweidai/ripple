@@ -340,12 +340,13 @@ export function createRippleMcpServer(engine: RippleEngine, principal: Principal
   // 14. ripple_post_message
   server.tool(
     'ripple_post_message',
-    'Post a message to the workspace dialogue (scope_kind=workspace, scope_id=main) or a run/step/card thread. Supports @mentions (@agy, @muse, @you, @all) and anti-loop hopCount tracking.',
+    'Post a message to the workspace dialogue (scope_kind=workspace, scope_id=main) or a run/step/card thread. Supports @mentions (@agy, @muse, @you, @all), quoted reply_to_id, side-thread thread_root_id, and anti-loop hopCount tracking.',
     {
       body: z.string(),
       scope_kind: z.enum(['workspace', 'run', 'step', 'card']).optional(),
       scope_id: z.string().optional(),
       reply_to_id: z.string().optional(),
+      thread_root_id: z.string().optional(),
       run_id: z.string().optional(),
       item_id: z.string().optional(),
       send_to_agent: z.boolean().optional(),
@@ -359,6 +360,7 @@ export function createRippleMcpServer(engine: RippleEngine, principal: Principal
             scopeId: args.scope_id ?? 'main',
             body: args.body,
             replyToId: args.reply_to_id,
+            threadRootId: args.thread_root_id,
             runId: args.run_id,
             itemId: args.item_id,
             sendToAgent: args.send_to_agent,
@@ -419,6 +421,58 @@ export function createRippleMcpServer(engine: RippleEngine, principal: Principal
             msgId: msg_id,
             emoji,
             ack: true,
+          }),
+        );
+      } catch (e) {
+        return fail(e);
+      }
+    },
+  );
+
+  // 15c. ripple_edit_message
+  server.tool(
+    'ripple_edit_message',
+    'Edit your own previously posted message and mark it with editedAt.',
+    {
+      msg_id: z.string(),
+      body: z.string(),
+      scope_kind: z.enum(['workspace', 'run', 'step', 'card']).optional(),
+      scope_id: z.string().optional(),
+    },
+    async ({ msg_id, body, scope_kind, scope_id }) => {
+      try {
+        return ok(
+          await engine.editThreadMessage(principal, {
+            scopeKind: scope_kind ?? 'workspace',
+            scopeId: scope_id ?? 'main',
+            msgId: msg_id,
+            body,
+          }),
+        );
+      } catch (e) {
+        return fail(e);
+      }
+    },
+  );
+
+  // 15d. ripple_react_message
+  server.tool(
+    'ripple_react_message',
+    'Toggle an emoji reaction on a workspace or run message.',
+    {
+      msg_id: z.string(),
+      emoji: z.string(),
+      scope_kind: z.enum(['workspace', 'run', 'step', 'card']).optional(),
+      scope_id: z.string().optional(),
+    },
+    async ({ msg_id, emoji, scope_kind, scope_id }) => {
+      try {
+        return ok(
+          await engine.toggleReaction(principal, {
+            scopeKind: scope_kind ?? 'workspace',
+            scopeId: scope_id ?? 'main',
+            msgId: msg_id,
+            emoji,
           }),
         );
       } catch (e) {

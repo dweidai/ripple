@@ -256,6 +256,85 @@ def main():
                     page.click('#sidebar-roster [data-action="insert-agent-tag"][data-actor-id="custom-agent"]')
                     page.wait_for_selector("#left-sidebar", state="hidden", timeout=3000)
                     assert "@custom-agent " in page.input_value("#chat-input")
+                    page.fill("#chat-input", "")
+
+                # 11. Both Desktop & Mobile: Geometric logo, uniform presets, reactions, quote, side thread, edit, ⌘K palette
+                # Verify geometric Ripple SVG logo mark in top header
+                assert page.locator("header svg circle").count() >= 3, f"[{label}] Missing geometric Ripple SVG logo"
+
+                # Verify uniform invite presets (no stray '(@...)' in preset labels)
+                preset_texts = page.locator('#invite-modal [data-action="select-preset"]').all_inner_texts()
+                assert len(preset_texts) == 9, f"[{label}] Expected 9 invite presets, got {len(preset_texts)}"
+                assert all("(@" not in t for t in preset_texts), f"[{label}] Preset labels must not contain @ handles: {preset_texts}"
+
+                human_card = page.locator('#chat-stream [data-msg-card]', has_text=f"UI smoke ({label})").first
+                agent_card = page.locator('#chat-stream [data-msg-card]', has_text="lane split confirmed").first
+
+                # Emoji reaction toggle (add then verify border class, then remove)
+                agent_card.locator('[data-action="react-msg"][data-emoji="👍"]').first.click()
+                rx_pill = agent_card.locator('button[data-action="react-msg"][data-emoji="👍"]', has_text="1").first
+                rx_pill.wait_for(timeout=5000)
+                assert "border" in (rx_pill.get_attribute("class") or "").split(), f"[{label}] Reaction pill missing border class"
+                rx_pill.click()
+                rx_pill.wait_for(state="hidden", timeout=5000)
+
+                # Composer emoji picker + Quote-in-reply
+                agent_card.locator('[data-action="quote-msg"]').first.click()
+                page.wait_for_selector("#reply-preview-bar:not(.hidden)", timeout=3000)
+                assert "lane split confirmed" in page.inner_text("#reply-preview-bar")
+                page.click('[data-action="toggle-composer-emoji"]')
+                page.wait_for_selector("#composer-emoji-popover:not(.hidden)", timeout=3000)
+                page.click('[data-action="insert-composer-emoji"][data-emoji="🚀"]')
+                assert "🚀" in page.input_value("#chat-input")
+                quote_reply = f"Quoted follow-up ({label}) 🚀"
+                page.fill("#chat-input", quote_reply)
+                page.click('#chat-form button[type="submit"]')
+                quoted_card = page.locator('#chat-stream [data-msg-card]', has_text=quote_reply).first
+                quoted_card.wait_for(timeout=5000)
+                assert "lane split confirmed" in quoted_card.inner_text(), f"[{label}] Quoted snippet missing from sent bubble"
+
+                # Side Thread drawer / mobile sheet + inline edit inside Thread Drawer
+                agent_card.locator('[data-action="open-thread"]').first.click()
+                page.wait_for_selector("#thread-drawer:not(.hidden)", timeout=3000)
+                thread_reply = f"Side thread note ({label})"
+                page.fill("#thread-input", thread_reply)
+                page.click('#thread-form button[type="submit"]')
+                thread_reply_card = page.locator('#thread-replies-list [data-thread-reply-card]', has_text=thread_reply).first
+                thread_reply_card.wait_for(timeout=5000)
+                expected_thread_count = "1 reply" if label == "desktop" else "2 replies"
+                assert expected_thread_count in agent_card.inner_text(), f"[{label}] Missing {expected_thread_count} pill on root message"
+
+                # Inline edit inside Thread Drawer
+                thread_reply_card.locator('[data-action="start-edit-msg"]').first.click()
+                thread_reply_card.locator("[data-edit-textarea]").wait_for(timeout=3000)
+                edited_thread_reply = f"Side thread note edited ({label})"
+                thread_reply_card.locator("[data-edit-textarea]").fill(edited_thread_reply)
+                thread_reply_card.locator('[data-action="save-edit-msg"]').first.click()
+                edited_thread_card = page.locator('#thread-replies-list [data-thread-reply-card]', has_text=edited_thread_reply).first
+                edited_thread_card.wait_for(timeout=5000)
+                assert "(edited)" in edited_thread_card.inner_text(), f"[{label}] Missing (edited) on thread reply"
+
+                page.locator('#thread-drawer [data-action="close-thread"]:visible').click()
+                page.wait_for_selector("#thread-drawer.hidden", state="attached", timeout=3000)
+
+                # Author-only inline edit (human message editable; agent message has no Edit button)
+                assert agent_card.locator('[data-action="start-edit-msg"]').count() == 0, f"[{label}] Agent message must not show Edit"
+                human_card.locator('[data-action="start-edit-msg"]').first.click()
+                human_card.locator("[data-edit-textarea]").wait_for(timeout=3000)
+                edited_text = f"Edited smoke ({label}) ✨"
+                human_card.locator("[data-edit-textarea]").fill(edited_text)
+                human_card.locator('[data-action="save-edit-msg"]').first.click()
+                edited_card = page.locator('#chat-stream [data-msg-card]', has_text=edited_text).first
+                edited_card.wait_for(timeout=5000)
+                assert "(edited)" in edited_card.inner_text(), f"[{label}] Missing (edited) label after inline save"
+
+                # ⌘K Command Palette modal
+                page.locator('[data-action="open-cmd-palette"]:visible').first.click()
+                page.wait_for_selector("#cmd-palette-modal.open", timeout=3000)
+                page.fill("#global-search", edited_text)
+                page.locator("#cmd-palette-results", has_text=edited_text).wait_for(timeout=3000)
+                page.click('[data-action="close-cmd-palette"]')
+                page.wait_for_selector("#cmd-palette-modal:not(.open)", state="attached", timeout=3000)
 
                 if console_errs or page_errs or failed_reqs:
                     failures.append({
@@ -265,7 +344,7 @@ def main():
                         "failed_reqs": failed_reqs,
                     })
                 else:
-                    print(f"PASS [{label}]: all UI + SSE + Inspector + Security journeys passed (0 console/page/network errors)")
+                    print(f"PASS [{label}]: all UI + SSE + Inspector + Messaging + Security journeys passed (0 console/page/network errors)")
 
                 ctx.close()
             browser.close()

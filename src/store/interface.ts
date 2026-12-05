@@ -11,6 +11,7 @@ import type {
   RippleEvent,
   ThreadMessage,
   MessageReadReceipt,
+  MessageReaction,
   UserAccount,
 } from '../types.js';
 
@@ -97,6 +98,16 @@ export interface Store {
   createThreadMessage(msg: ThreadMessage): Promise<ThreadMessage>;
   listThreadMessages(wsId: string, scopeKind: string, scopeId: string): Promise<ThreadMessage[]>;
   recordMessageRead(wsId: string, msgId: string, receipt: MessageReadReceipt): Promise<ThreadMessage | undefined>;
+  updateThreadMessage(
+    wsId: string,
+    msgId: string,
+    patch: { body: string; mentions: string[]; editedAt: string },
+  ): Promise<ThreadMessage | undefined>;
+  toggleMessageReaction(
+    wsId: string,
+    msgId: string,
+    reaction: MessageReaction,
+  ): Promise<{ message: ThreadMessage; added: boolean } | undefined>;
 
   // Append-only Event Log & Fan-out
   appendEvent(event: Omit<RippleEvent, 'seq'>): Promise<RippleEvent>;

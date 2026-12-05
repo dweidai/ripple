@@ -2,23 +2,100 @@
 @tailwind components;
 @tailwind utilities;
 
-::-webkit-scrollbar { width: 5px; height: 5px; }
-::-webkit-scrollbar-track { background: transparent; }
-::-webkit-scrollbar-thumb { background: #e4e4e7; border-radius: 9999px; }
-::-webkit-scrollbar-thumb:hover { background: #d4d4d8; }
-.no-scrollbar::-webkit-scrollbar { display: none; }
-.no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+html,
+body {
+  font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+}
 
-.view-pane { display: none; }
-.view-pane.active { display: flex; }
+code,
+pre,
+kbd,
+.font-mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
 
-.modal-backdrop { display: none; }
-.modal-backdrop.open { display: flex; }
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: #dedbd4;
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #c7c3ba;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.pb-safe {
+  padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+}
+
+.view-pane {
+  display: none;
+}
+.view-pane.active {
+  display: flex;
+}
+
+.modal-backdrop {
+  display: none;
+}
+.modal-backdrop.open {
+  display: flex;
+}
+
+/* Input modality (zero User-Agent sniffing): hover-reveal on fine pointer, always accessible on touch */
+@media (hover: hover) and (pointer: fine) {
+  .msg-actions {
+    opacity: 0;
+    transition: opacity 140ms ease;
+  }
+  .msg-group:hover .msg-actions,
+  .msg-group:focus-within .msg-actions,
+  .msg-actions.force-visible {
+    opacity: 1;
+  }
+}
+
+@media (hover: none), (pointer: coarse) {
+  .msg-actions {
+    opacity: 1;
+    pointer-events: auto;
+  }
+}
+
+@media (max-width: 1023px) {
+  .mobile-hide-sidebar {
+    display: none;
+  }
+  .mobile-show-sidebar {
+    display: flex !important;
+  }
+  .mobile-hide-main {
+    display: none !important;
+  }
+}
 
 @media (max-width: 768px) {
-  body { padding: 10px !important; }
-  .mobile-hide-sidebar { display: none; }
-  .mobile-show-sidebar { display: flex !important; }
-  .mobile-hide-main { display: none !important; }
-  .chat-height-mobile { max-height: calc(100dvh - 235px) !important; min-height: 360px !important; }
+  body {
+    padding: 0 !important;
+  }
+  .chat-height-mobile {
+    min-height: 240px;
+  }
 }

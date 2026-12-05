@@ -2107,4 +2107,80 @@ describe('Tier 4 — Real-World Application Scenarios', () => {
       await ws.close();
     }
   });
+
+  it('T4-S04: Messaging Primitives over HTTP & MCP (Side Threads, Quote-in-Reply, Emoji Reactions, Author-Only Edit)', async () => {
+    const ws = await startTestWorkspace();
+    try {
+      // 1. Human posts root message
+      const rootRes = await ws.api('POST', '/api/v1/threads/workspace/main', {
+        token: ws.tokens.human,
+        body: { body: 'Review PR #142 before deploy' },
+      });
+      assert.equal(rootRes.status, 201);
+      const rootId = rootRes.data.message.id;
+
+      // 2. Agent posts side-thread reply + quote via HTTP
+      const threadRes = await ws.api('POST', '/api/v1/threads/workspace/main', {
+        token: ws.tokens.agy,
+        body: {
+          body: 'Verified edge cases in thread',
+          threadRootId: rootId,
+          replyToId: rootId,
+        },
+      });
+      assert.equal(threadRes.status, 201);
+      assert.equal(threadRes.data.message.threadRootId, rootId);
+      assert.equal(threadRes.data.message.replyToId, rootId);
+
+      // 3. Toggle reaction over HTTP (on then off) and via MCP ripple_react_message
+      const reactOn = await ws.api('POST', `/api/v1/threads/workspace/main/messages/${rootId}/reactions`, {
+        token: ws.tokens.human,
+        body: { emoji: '👍' },
+      });
+      assert.equal(reactOn.status, 200);
+      assert.equal(reactOn.data.added, true);
+      assert.equal(reactOn.data.message.reactions.length, 1);
+
+      const mcpReact = await ws.mcpCall(ws.tokens.muse, 'ripple_react_message', {
+        msg_id: rootId,
+        emoji: '🚀',
+      });
+      assert.equal(mcpReact.isError, false);
+      assert.equal(mcpReact.data.added, true);
+      assert.equal(mcpReact.data.message.reactions.length, 2);
+
+      const reactOff = await ws.api('POST', `/api/v1/threads/workspace/main/messages/${rootId}/reactions`, {
+        token: ws.tokens.human,
+        body: { emoji: '👍' },
+      });
+      assert.equal(reactOff.status, 200);
+      assert.equal(reactOff.data.added, false);
+      assert.equal(reactOff.data.message.reactions.length, 1);
+
+      // 4. Author-only edit over HTTP (200 author, 403 non-author) + MCP ripple_edit_message
+      const patchOwn = await ws.api('PATCH', `/api/v1/threads/workspace/main/messages/${rootId}`, {
+        token: ws.tokens.human,
+        body: { body: 'Review PR #142 and changelog before deploy' },
+      });
+      assert.equal(patchOwn.status, 200);
+      assert.equal(patchOwn.data.body, 'Review PR #142 and changelog before deploy');
+      assert.ok(patchOwn.data.editedAt);
+
+      const patchOther = await ws.api('PATCH', `/api/v1/threads/workspace/main/messages/${rootId}`, {
+        token: ws.tokens.agy,
+        body: { body: 'Unauthorized overwrite' },
+      });
+      assert.equal(patchOther.status, 403);
+
+      const agyEditMcp = await ws.mcpCall(ws.tokens.agy, 'ripple_edit_message', {
+        msg_id: threadRes.data.message.id,
+        body: 'Verified all edge cases via MCP',
+      });
+      assert.equal(agyEditMcp.isError, false);
+      assert.equal(agyEditMcp.data.body, 'Verified all edge cases via MCP');
+      assert.ok(agyEditMcp.data.editedAt);
+    } finally {
+      await ws.close();
+    }
+  });
 });
