@@ -1328,7 +1328,88 @@ describe('M1 Security Hardening invariants', () => {
       server.close();
     }
   });
+
+  it('supports emoji reaction toggling, author-only message editing with DLP/mentions, and 1-level side thread normalization', async () => {
+    const { engine, store, human, agy, grok } = await setup();
+
+    // 1. Post root message & quote-in-reply + 1-level thread normalization
+    const rootPost = await engine.postThreadMessage(human.principal, {
+      scopeKind: 'workspace',
+      scopeId: 'main',
+      body: 'Initial launch checklist @agy',
+    });
+    const rootMsg = rootPost.message;
+
+    const reply1 = await engine.postThreadMessage(agy.principal, {
+      scopeKind: 'workspace',
+      scopeId: 'main',
+      body: 'Starting thread investigation',
+      threadRootId: rootMsg.id,
+      replyToId: rootMsg.id,
+    });
+    assert.equal(reply1.message.threadRootId, rootMsg.id);
+    assert.equal(reply1.message.replyToId, rootMsg.id);
+
+    // Replying to a thread reply normalizes threadRootId to the 1-level root while keeping replyToId
+    const reply2 = await engine.postThreadMessage(grok.principal, {
+      scopeKind: 'workspace',
+      scopeId: 'main',
+      body: 'Following up inside same thread',
+      threadRootId: reply1.message.id,
+      replyToId: reply1.message.id,
+    });
+    assert.equal(reply2.message.threadRootId, rootMsg.id);
+    assert.equal(reply2.message.replyToId, reply1.message.id);
+
+    // 2. toggleReaction adds, shares count across actors, toggles off, and validates emoji
+    const r1 = await engine.toggleReaction(human.principal, { msgId: rootMsg.id, emoji: '🚀' });
+    assert.equal(r1.added, true);
+    assert.equal(r1.message.reactions?.length, 1);
+    assert.equal(r1.message.reactions?.[0].emoji, '🚀');
+
+    const r2 = await engine.toggleReaction(agy.principal, { msgId: rootMsg.id, emoji: '🚀' });
+    assert.equal(r2.added, true);
+    assert.equal(r2.message.reactions?.length, 2);
+
+    const r3 = await engine.toggleReaction(human.principal, { msgId: rootMsg.id, emoji: '🚀' });
+    assert.equal(r3.added, false);
+    assert.equal(r3.message.reactions?.length, 1);
+    assert.equal(r3.message.reactions?.[0].actorId, 'agy');
+
+    await assert.rejects(
+      () => engine.toggleReaction(human.principal, { msgId: rootMsg.id, emoji: '   ' }),
+      (err: unknown) => err instanceof RippleError && err.code === 'bad_request' && err.status === 400,
+    );
+    await assert.rejects(
+      () => engine.toggleReaction(human.principal, { msgId: rootMsg.id, emoji: 'x'.repeat(17) }),
+      (err: unknown) => err instanceof RippleError && err.code === 'bad_request' && err.status === 400,
+    );
+
+    // 3. editThreadMessage: author succeeds with DLP redaction & @all mention expansion, non-author 403, empty 400
+    const fakeGroq = ['gsk', '1234567890abcdefghijklmnop'].join('_');
+    const edited = await engine.editThreadMessage(human.principal, {
+      msgId: rootMsg.id,
+      body: `@all Updated checklist without ${fakeGroq}`,
+    });
+    assert.ok(edited.editedAt, 'editedAt timestamp must be set');
+    assert.doesNotMatch(edited.body, /gsk_/);
+    assert.match(edited.body, /\[REDACTED_SECRET\]/);
+    assert.ok(edited.mentions.includes('all'));
+    assert.ok(edited.mentions.includes('agy'));
+    assert.ok(edited.mentions.includes('grok'));
+
+    await assert.rejects(
+      () => engine.editThreadMessage(agy.principal, { msgId: rootMsg.id, body: 'Hijacked' }),
+      (err: unknown) => err instanceof RippleError && err.code === 'forbidden' && err.status === 403,
+    );
+    await assert.rejects(
+      () => engine.editThreadMessage(human.principal, { msgId: rootMsg.id, body: '   ' }),
+      (err: unknown) => err instanceof RippleError && err.code === 'bad_request' && err.status === 400,
+    );
+
+    // 4. Verify thread.reaction and thread.edited events emitted
+    const events = await store.listEvents('ws_1', 0, 100);
+    assert.ok(events.some((e) => e.type === 'thread.reaction'), 'Expected thread.reaction event');
+    assert.ok(events.some((e) => e.type === 'thread.edited'), 'Expected thread.edited event');
+  });
 });
-
-
-

@@ -174,11 +174,14 @@ CREATE TABLE IF NOT EXISTS thread_messages (
   body TEXT NOT NULL,
   mentions TEXT[] NOT NULL DEFAULT '{}',
   reply_to_id TEXT,
+  thread_root_id TEXT,
   run_id TEXT,
   item_id TEXT,
   hop_count INT NOT NULL DEFAULT 0,
   steer_id TEXT REFERENCES steers(id) ON DELETE SET NULL,
   read_by JSONB NOT NULL DEFAULT '[]',
+  reactions JSONB NOT NULL DEFAULT '[]',
+  edited_at TIMESTAMPTZ,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 

@@ -21,6 +21,17 @@
   let lastRenderSig = '';
   let lastRenderedMsgCount = 0;
 
+  // Messaging & calm UI state
+  let activeThreadId = null;
+  let lastThreadRootId = null;
+  let replyingToId = null;
+  let editingMsgId = null;
+  let emojiPickerMsgId = null;
+  let taskFilter = 'all';
+
+  const QUICK_EMOJIS = ['👍', '❤️', '🚀'];
+  const EXTENDED_EMOJIS = ['👍', '❤️', '🚀', '👀', '✅', '🎉', '🔥', '🙌', '💡', '🤔', '😅', '👏'];
+
   const AGENTS_META = {
     agy: { actorId: 'agy', name: 'Antigravity (@agy)' },
     muse: { actorId: 'muse', name: 'Muse (@muse)' },
@@ -40,6 +51,25 @@
 
   function closeAuthModal() {
     const modal = document.getElementById('auth-modal');
+    if (modal) modal.classList.remove('open');
+  }
+
+  function openCmdPalette() {
+    const modal = document.getElementById('cmd-palette-modal');
+    if (!modal) return;
+    modal.classList.add('open');
+    renderCmdPalette();
+    setTimeout(() => {
+      const search = document.getElementById('global-search');
+      if (search) {
+        search.focus();
+        search.select?.();
+      }
+    }, 30);
+  }
+
+  function closeCmdPalette() {
+    const modal = document.getElementById('cmd-palette-modal');
     if (modal) modal.classList.remove('open');
   }
 
@@ -106,19 +136,17 @@
       const pill = document.getElementById('pill-tab-' + id);
       if (pill) {
         if (id === tabId) {
-          pill.className = 'pill-tab px-3 py-1.5 rounded-full bg-white text-slate-900 shadow-sm transition flex items-center gap-1';
+          pill.className = 'pill-tab py-1.5 px-3 rounded-lg bg-brand-50 border border-brand-borderSubtle text-orange-700 font-semibold transition flex items-center justify-center gap-1.5';
         } else {
-          pill.className = 'pill-tab px-3 py-1.5 rounded-full text-slate-500 hover:text-slate-800 transition flex items-center gap-1';
+          pill.className = 'pill-tab py-1.5 px-3 rounded-lg text-ink-muted hover:text-ink hover:bg-surface-subtle font-medium transition flex items-center justify-center gap-1.5';
         }
       }
       const side = document.getElementById('side-tab-' + id);
       if (side) {
         if (id === tabId) {
-          side.classList.add('text-brand-coral');
-          side.classList.remove('text-slate-400');
+          side.className = 'side-tab px-1.5 py-1.5 rounded-lg font-semibold bg-white text-brand-600 shadow-sm flex items-center justify-center gap-1 whitespace-nowrap';
         } else {
-          side.classList.remove('text-brand-coral');
-          side.classList.add('text-slate-400');
+          side.className = 'side-tab px-1.5 py-1.5 rounded-lg font-medium text-ink-muted hover:text-ink flex items-center justify-center gap-1 whitespace-nowrap transition';
         }
       }
     });
@@ -220,10 +248,10 @@
     selectedPreset = key;
     mintedTokenCache = {};
     document.querySelectorAll('.preset-btn').forEach(b => {
-      b.className = 'preset-btn px-3 py-1.5 rounded-full text-xs font-semibold bg-slate-100 text-slate-600 hover:bg-slate-200 transition';
+      b.className = 'preset-btn px-3 py-1.5 rounded-lg text-xs font-medium bg-surface-subtle border border-line text-ink-secondary hover:text-ink transition';
     });
     if (btnEl) {
-      btnEl.className = 'preset-btn px-3 py-1.5 rounded-full text-xs font-semibold bg-brand-coral text-white transition';
+      btnEl.className = 'preset-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-brand-500 hover:bg-brand-600 text-white transition';
     }
     populatePresetFields(key);
     renderPromptPreview();
@@ -409,6 +437,24 @@ Or use MCP tool ripple_set_status.
     input.focus();
   }
 
+  function insertComposerEmoji(emoji) {
+    const input = document.getElementById('chat-input');
+    if (!input || !emoji) return;
+    const start = input.selectionStart ?? input.value.length;
+    const end = input.selectionEnd ?? input.value.length;
+    const nextVal = input.value.slice(0, start) + emoji + input.value.slice(end);
+    input.value = nextVal;
+    const nextPos = start + emoji.length;
+    input.focus();
+    try { input.setSelectionRange(nextPos, nextPos); } catch {}
+    document.getElementById('composer-emoji-popover')?.classList.add('hidden');
+  }
+
+  function toggleComposerEmojiPopover() {
+    document.getElementById('mention-popover')?.classList.add('hidden');
+    document.getElementById('composer-emoji-popover')?.classList.toggle('hidden');
+  }
+
   async function api(method, path, body) {
     const options = {
       method,
@@ -446,9 +492,22 @@ Or use MCP tool ripple_set_status.
       if (!data) return;
       snapshot = data;
       if (snapshot.publicUrl) publicBase = snapshot.publicUrl;
+
+      // Guard active inline editing against background poll / SSE DOM replacement
+      const activeEditBox = document.querySelector('[data-edit-textarea]');
+      if (editingMsgId && activeEditBox) {
+        const stillExists = (data.messages || []).some(m => m.id === editingMsgId);
+        if (stillExists) {
+          return;
+        }
+        editingMsgId = null;
+      }
+
       const sig = JSON.stringify({
         m: (data.messages || []).length,
         lm: (data.messages || []).slice(-1)[0]?.id,
+        ms: (data.messages || []).map(x => `${x.id}:${x.editedAt || ''}:${(x.body || '').length}:${x.threadRootId || ''}:${x.replyToId || ''}`),
+        rx: (data.messages || []).map(x => (x.reactions || []).map(r => `${r.emoji}:${r.actorId}`).join(',')),
         rb: (data.messages || []).map(x => (x.readBy || []).map(r => r.actorId + (r.ack ? '!' : '') + (r.emoji || '')).join(',')),
         i: (data.items || []).length,
         is: (data.items || []).map(x => x.id + x.status),
@@ -458,7 +517,8 @@ Or use MCP tool ripple_set_status.
         ar: (data.artifacts || []).length,
         dh: data.dialogueHealth ? `${data.dialogueHealth.hopCount}/${data.dialogueHealth.maxAgentHops}` : '',
         al: (data.activeLocks || []).map(l => l.runId + (l.touches || []).join(',')).join('|'),
-        q: document.getElementById('global-search')?.value || ''
+        q: document.getElementById('global-search')?.value || '',
+        ui: `${activeThreadId || ''}|${replyingToId || ''}|${editingMsgId || ''}|${emojiPickerMsgId || ''}|${taskFilter}`
       });
       if (sig !== lastRenderSig) {
         lastRenderSig = sig;
@@ -479,6 +539,8 @@ Or use MCP tool ripple_set_status.
       'thread.message',
       'thread.read',
       'thread.ack',
+      'thread.edited',
+      'thread.reaction',
       'item.created',
       'item.updated',
       'run.claimed',
@@ -511,6 +573,109 @@ Or use MCP tool ripple_set_status.
     loadSnapshot();
   }
 
+  async function toggleReaction(msgId, emoji) {
+    if (!msgId || !emoji) return;
+    emojiPickerMsgId = null;
+    await api('POST', `/api/v1/threads/workspace/main/messages/${encodeURIComponent(msgId)}/reactions`, { emoji });
+    await loadSnapshot();
+  }
+
+  function toggleMsgEmojiPicker(msgId) {
+    if (!msgId) return;
+    emojiPickerMsgId = emojiPickerMsgId === msgId ? null : msgId;
+    lastRenderSig = '';
+    renderAll();
+  }
+
+  function startQuote(msgId) {
+    if (!msgId) return;
+    replyingToId = msgId;
+    emojiPickerMsgId = null;
+    lastRenderSig = '';
+    renderAll();
+    document.getElementById('chat-input')?.focus();
+  }
+
+  function cancelQuote() {
+    replyingToId = null;
+    lastRenderSig = '';
+    renderAll();
+  }
+
+  function openThread(msgId) {
+    if (!msgId) return;
+    activeThreadId = msgId;
+    lastThreadRootId = msgId;
+    emojiPickerMsgId = null;
+    const drawer = document.getElementById('thread-drawer');
+    if (drawer) {
+      drawer.classList.remove('hidden');
+      drawer.classList.add('flex');
+    }
+    lastRenderSig = '';
+    renderAll();
+    document.getElementById('thread-input')?.focus();
+  }
+
+  function closeThread() {
+    activeThreadId = null;
+    const drawer = document.getElementById('thread-drawer');
+    if (drawer) {
+      drawer.classList.add('hidden');
+      drawer.classList.remove('flex');
+    }
+    lastRenderSig = '';
+    renderAll();
+  }
+
+  function toggleThreadDrawer() {
+    if (activeThreadId) {
+      closeThread();
+      return;
+    }
+    const msgs = snapshot?.messages || [];
+    const targetId = lastThreadRootId || msgs.find(m => m.threadRootId)?.threadRootId || msgs.find(m => !m.threadRootId)?.id;
+    if (targetId) openThread(targetId);
+  }
+
+  function startEditMessage(msgId) {
+    if (!msgId) return;
+    editingMsgId = msgId;
+    emojiPickerMsgId = null;
+    lastRenderSig = '';
+    renderAll();
+    const ta = document.querySelector('[data-edit-textarea]');
+    if (ta && ta instanceof HTMLTextAreaElement) {
+      ta.focus();
+      const len = ta.value.length;
+      try { ta.setSelectionRange(len, len); } catch {}
+    }
+  }
+
+  function cancelEditMessage() {
+    editingMsgId = null;
+    lastRenderSig = '';
+    renderAll();
+  }
+
+  async function saveEditMessage(msgId) {
+    if (!msgId) return;
+    const ta = document.querySelector('[data-edit-textarea]');
+    const nextBody = (ta instanceof HTMLTextAreaElement ? ta.value : '').trim();
+    if (!nextBody) {
+      showToast('Message cannot be empty');
+      return;
+    }
+    const res = await api('PATCH', `/api/v1/threads/workspace/main/messages/${encodeURIComponent(msgId)}`, { body: nextBody });
+    if (!res) {
+      showToast('Unable to update message');
+      return;
+    }
+    editingMsgId = null;
+    lastRenderSig = '';
+    await loadSnapshot();
+  }
+
   async function revokeAgent(e, actorId) {
     if (e) e.stopPropagation();
     if (!actorId) return;
@@ -525,9 +690,27 @@ Or use MCP tool ripple_set_status.
     if (!input) return;
     const text = input.value.trim();
     if (!text) return;
+    const payload = { body: text };
+    if (replyingToId) payload.replyToId = replyingToId;
     input.value = '';
-    await api('POST', '/api/v1/threads/workspace/main', { body: text });
-    loadSnapshot();
+    replyingToId = null;
+    document.getElementById('composer-emoji-popover')?.classList.add('hidden');
+    await api('POST', '/api/v1/threads/workspace/main', payload);
+    lastRenderSig = '';
+    await loadSnapshot();
+  }
+
+  async function handleSendThreadReply(e) {
+    e.preventDefault();
+    if (!activeThreadId) return;
+    const input = document.getElementById('thread-input');
+    if (!input) return;
+    const text = input.value.trim();
+    if (!text) return;
+    input.value = '';
+    await api('POST', '/api/v1/threads/workspace/main', { body: text, threadRootId: activeThreadId });
+    lastRenderSig = '';
+    await loadSnapshot();
   }
 
   async function handleAnswerCard(cardId, option) {
@@ -547,6 +730,21 @@ Or use MCP tool ripple_set_status.
     const newStatus = item.status === 'done' ? 'open' : 'done';
     await api('PATCH', `/api/v1/items/${encodeURIComponent(itemId)}`, { status: newStatus });
     loadSnapshot();
+  }
+
+  function setTaskFilter(next) {
+    if (!['all', 'open', 'active', 'done'].includes(next)) return;
+    taskFilter = next;
+    document.querySelectorAll('.task-filter-btn').forEach(btn => {
+      const f = btn.getAttribute('data-filter');
+      if (f === next) {
+        btn.className = 'task-filter-btn px-3 py-1 rounded-lg text-[11px] font-semibold bg-brand-500 text-white transition flex-shrink-0';
+      } else {
+        btn.className = 'task-filter-btn px-3 py-1 rounded-lg text-[11px] font-medium bg-surface-subtle border border-line text-ink-secondary hover:text-ink transition flex-shrink-0';
+      }
+    });
+    lastRenderSig = '';
+    renderAll();
   }
 
   function toggleNewTaskInput() {
@@ -574,6 +772,22 @@ Or use MCP tool ripple_set_status.
     const msg = (snapshot?.messages || []).find(m => m.id === msgId);
     if (!msg) return;
     navigator.clipboard?.writeText(String(msg.body ?? '')).then(() => showToast('Copied message'));
+  }
+
+  function jumpToMessage(msgId) {
+    if (!msgId) return;
+    const target = (snapshot?.messages || []).find(m => m.id === msgId);
+    if (target && target.threadRootId) {
+      openThread(target.threadRootId);
+      return;
+    }
+    if (currentTab !== 'chat') switchTab('chat');
+    const card = Array.from(document.querySelectorAll('[data-msg-card]')).find(el => el.getAttribute('data-msg-card') === msgId);
+    if (card) {
+      card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      card.classList.add('ring-2', 'ring-brand-500', 'rounded-2xl');
+      setTimeout(() => card.classList.remove('ring-2', 'ring-brand-500', 'rounded-2xl'), 1500);
+    }
   }
 
   function esc(s) {
@@ -609,30 +823,73 @@ Or use MCP tool ripple_set_status.
     return `${Math.floor(hrs / 24)}d ago`;
   }
 
+  function agentTheme(actorId) {
+    const id = String(actorId || '').toLowerCase();
+    if (id.includes('agy')) {
+      return {
+        avatar: 'bg-agy-soft border border-agy-border text-agy',
+        handle: 'text-agy',
+        quoteBorder: 'border-agy',
+        quotePill: 'bg-agy-soft text-agy',
+        bubble: 'bg-surface-subtle border-line'
+      };
+    }
+    if (id.includes('muse')) {
+      return {
+        avatar: 'bg-muse-soft border border-muse-border text-muse',
+        handle: 'text-muse',
+        quoteBorder: 'border-muse',
+        quotePill: 'bg-muse-soft text-muse',
+        bubble: 'bg-surface-subtle border-line'
+      };
+    }
+    if (id.includes('openclaw')) {
+      return {
+        avatar: 'bg-openclaw-soft border border-openclaw-border text-openclaw',
+        handle: 'text-openclaw',
+        quoteBorder: 'border-openclaw',
+        quotePill: 'bg-openclaw-soft text-openclaw',
+        bubble: 'bg-surface-subtle border-line'
+      };
+    }
+    return {
+      avatar: 'bg-surface-muted border border-line text-ink-secondary',
+      handle: 'text-ink-secondary',
+      quoteBorder: 'border-brand-500',
+      quotePill: 'bg-brand-50 text-orange-700',
+      bubble: 'bg-surface-subtle border-line'
+    };
+  }
+
   // Strict XSS-safe Markdown renderer: escapes everything first via esc(), then formats code/bold/links/@mentions.
-  function formatMessageBody(raw) {
+  function formatMessageBody(raw, dark = false) {
     let html = esc(String(raw || '').replace(/\u0000/g, ''));
     const blocks = [];
 
     // 1. Fenced code blocks
     html = html.replace(/```(?:[a-zA-Z0-9_-]+)?\n?([\s\S]*?)```/g, (_, code) => {
       const idx = blocks.length;
-      blocks.push(`<pre class="my-1.5 p-2.5 rounded-xl bg-slate-900 text-slate-100 text-[11px] font-mono overflow-x-auto whitespace-pre-wrap">${code.trim()}</pre>`);
+      blocks.push(`<pre class="my-1.5 p-2.5 rounded-xl bg-ink text-stone-100 text-[11px] font-mono overflow-x-auto whitespace-pre-wrap">${code.trim()}</pre>`);
       return `\u0000BLK${idx}\u0000`;
     });
 
     // 2. Inline code
     html = html.replace(/`([^`\n]+)`/g, (_, code) => {
       const idx = blocks.length;
-      blocks.push(`<code class="px-1 py-0.5 rounded bg-slate-100 text-slate-800 text-[11px] font-mono">${code}</code>`);
+      const codeCls = dark
+        ? 'px-1.5 py-0.5 rounded bg-white/15 text-stone-100 text-[11px] font-mono'
+        : 'px-1.5 py-0.5 rounded bg-white border border-line text-ink text-[11px] font-mono';
+      blocks.push(`<code class="${codeCls}">${code}</code>`);
       return `\u0000BLK${idx}\u0000`;
     });
 
     // 3. Markdown headings (## / ###)
-    html = html.replace(/^#{2,3}\s+(.+)$/gm, '<div class="font-bold text-slate-900 mt-2 mb-0.5">$1</div>');
+    const headCls = dark ? 'font-bold text-white mt-2 mb-0.5' : 'font-bold text-ink mt-2 mb-0.5';
+    html = html.replace(/^#{2,3}\s+(.+)$/gm, `<div class="${headCls}">$1</div>`);
 
     // 4. Bold **text**
-    html = html.replace(/\*\*([^*\n]+)\*\*/g, '<strong class="font-semibold text-slate-900">$1</strong>');
+    const boldCls = dark ? 'font-semibold text-white' : 'font-semibold text-ink';
+    html = html.replace(/\*\*([^*\n]+)\*\*/g, `<strong class="${boldCls}">$1</strong>`);
 
     // 5. Clickable https/http links (stored in blocks[] so @mentions never match inside href attributes)
     html = html.replace(/\b(https?:\/\/[^\s<>"']+)/g, (match) => {
@@ -641,12 +898,14 @@ Or use MCP tool ripple_set_status.
       const safe = safeHref(trimmed.replace(/&amp;/g, '&'));
       if (!safe) return match;
       const idx = blocks.length;
-      blocks.push(`<a href="${esc(safe)}" target="_blank" rel="noopener noreferrer" class="text-brand-coral underline hover:opacity-80 break-all">${trimmed}</a>`);
+      const linkCls = dark ? 'text-orange-300 underline hover:opacity-90 break-all' : 'text-brand-600 underline hover:opacity-80 break-all';
+      blocks.push(`<a href="${esc(safe)}" target="_blank" rel="noopener noreferrer" class="${linkCls}">${trimmed}</a>`);
       return `\u0000BLK${idx}\u0000${trailing}`;
     });
 
     // 6. Highlight @mentions
-    html = html.replace(/(^|[\s(])@([a-zA-Z0-9_-]{2,32})\b/g, '$1<span class="font-semibold text-brand-coral">@$2</span>');
+    const mentionCls = dark ? 'font-mono font-semibold text-orange-300' : 'font-mono font-semibold text-brand-600';
+    html = html.replace(/(^|[\s(])@([a-zA-Z0-9_-]{2,32})\b/g, `$1<span class="${mentionCls}">@$2</span>`);
 
     // 7. Restore code and link placeholders
     html = html.replace(/\u0000BLK(\d+)\u0000/g, (_, idx) => blocks[Number(idx)] || '');
@@ -670,17 +929,17 @@ Or use MCP tool ripple_set_status.
     const assignedItems = (snapshot.items || []).filter(i => i.assigneeId === actorId && i.status !== 'done' && i.status !== 'dropped');
 
     let html = `
-      <div class="flex items-center justify-between bg-slate-50 border border-slate-100 rounded-2xl p-3">
-        <span class="text-slate-500 font-medium">Live Status</span>
-        <span class="font-semibold px-2.5 py-0.5 rounded-full ${state === 'error' || state === 'quota_exceeded' ? 'bg-rose-100 text-rose-700' : state === 'thinking' ? 'bg-amber-100 text-amber-800' : state === 'working' ? 'bg-orange-100 text-brand-coral' : state === 'discussing' ? 'bg-sky-100 text-sky-700' : state === 'offline' ? 'bg-slate-200 text-slate-600' : 'bg-emerald-100 text-emerald-700'}">${esc(state)}</span>
+      <div class="flex items-center justify-between bg-surface-subtle border border-line rounded-2xl p-3">
+        <span class="text-ink-secondary font-medium">Live Status</span>
+        <span class="font-semibold px-2.5 py-0.5 rounded-full ${state === 'error' || state === 'quota_exceeded' ? 'bg-rose-50 text-rose-700 border border-rose-200' : state === 'thinking' ? 'bg-amber-50 text-amber-800 border border-amber-200' : state === 'working' ? 'bg-brand-50 text-orange-700 border border-brand-borderSubtle' : state === 'discussing' ? 'bg-agy-soft text-agy border border-agy-border' : state === 'offline' ? 'bg-surface-muted text-ink-muted' : 'bg-emerald-50 text-emerald-700 border border-emerald-200'}">${esc(state)}</span>
       </div>
     `;
 
     if (agent.statusText) {
       html += `
-        <div class="bg-slate-50 border border-slate-100 rounded-2xl p-3">
-          <div class="text-[10px] uppercase tracking-wider text-slate-400 font-semibold mb-1">Current Activity</div>
-          <div class="text-slate-700">${esc(agent.statusText)}</div>
+        <div class="bg-surface-subtle border border-line rounded-2xl p-3">
+          <div class="text-[10px] uppercase tracking-wider text-ink-muted font-semibold mb-1">Current Activity</div>
+          <div class="text-ink">${esc(agent.statusText)}</div>
         </div>
       `;
     }
@@ -688,7 +947,7 @@ Or use MCP tool ripple_set_status.
     if (agent.errorDetail) {
       html += `
         <div class="bg-rose-50 border border-rose-200 rounded-2xl p-3">
-          <div class="text-[10px] uppercase tracking-wider text-rose-600 font-semibold mb-1">⚠️ Error / Quota Detail</div>
+          <div class="text-[10px] uppercase tracking-wider text-rose-700 font-semibold mb-1">⚠️ Error / Quota Detail</div>
           <div class="text-rose-800 whitespace-pre-wrap break-words">${esc(agent.errorDetail)}</div>
         </div>
       `;
@@ -696,12 +955,12 @@ Or use MCP tool ripple_set_status.
 
     if (locks.length > 0) {
       html += `
-        <div class="bg-orange-50/60 border border-orange-100 rounded-2xl p-3 space-y-1.5">
-          <div class="text-[10px] uppercase tracking-wider text-brand-coral font-semibold">Active Runs &amp; Resource Locks</div>
+        <div class="bg-brand-50 border border-brand-borderSubtle rounded-2xl p-3 space-y-1.5">
+          <div class="text-[10px] uppercase tracking-wider text-orange-700 font-semibold">Active Runs &amp; Resource Locks</div>
           ${locks.map(l => `
-            <div class="text-slate-700">
-              <div class="font-medium">${esc(l.title || l.runId)} <span class="text-[10px] text-slate-400">(${esc(l.status)})</span></div>
-              ${(l.touches || []).length > 0 ? `<div class="flex flex-wrap gap-1 mt-1">${l.touches.map(t => `<span class="text-[10px] px-1.5 py-0.5 bg-white border border-orange-200 rounded text-slate-600 font-mono">${esc(t)}</span>`).join('')}</div>` : ''}
+            <div class="text-ink">
+              <div class="font-medium">${esc(l.title || l.runId)} <span class="text-[10px] text-ink-muted">(${esc(l.status)})</span></div>
+              ${(l.touches || []).length > 0 ? `<div class="flex flex-wrap gap-1 mt-1">${l.touches.map(t => `<span class="text-[10px] px-1.5 py-0.5 bg-white border border-brand-borderSubtle rounded text-ink-secondary font-mono">${esc(t)}</span>`).join('')}</div>` : ''}
             </div>
           `).join('')}
         </div>
@@ -710,9 +969,9 @@ Or use MCP tool ripple_set_status.
 
     if (assignedItems.length > 0) {
       html += `
-        <div class="bg-slate-50 border border-slate-100 rounded-2xl p-3 space-y-1">
-          <div class="text-[10px] uppercase tracking-wider text-slate-400 font-semibold">Assigned Backlog (${assignedItems.length})</div>
-          ${assignedItems.map(i => `<div class="text-slate-700 truncate">• ${esc(i.title)} <span class="text-[10px] text-slate-400">(${esc(i.status)})</span></div>`).join('')}
+        <div class="bg-surface-subtle border border-line rounded-2xl p-3 space-y-1">
+          <div class="text-[10px] uppercase tracking-wider text-ink-muted font-semibold">Assigned Backlog (${assignedItems.length})</div>
+          ${assignedItems.map(i => `<div class="text-ink truncate">• ${esc(i.title)} <span class="text-[10px] text-ink-muted">(${esc(i.status)})</span></div>`).join('')}
         </div>
       `;
     }
@@ -796,9 +1055,9 @@ Or use MCP tool ripple_set_status.
     }
 
     pop.innerHTML = candidates.slice(0, 6).map(c => `
-      <button type="button" data-action="pick-mention" data-mention="${esc(c.id)}" class="px-2.5 py-1 rounded-full text-xs font-medium bg-slate-50 hover:bg-orange-50 text-slate-700 hover:text-brand-coral border border-slate-200/80 transition flex items-center gap-1.5">
-        <span class="font-semibold">@${esc(c.id)}</span>
-        <span class="text-[10px] text-slate-400">${esc(c.label)}</span>
+      <button type="button" data-action="pick-mention" data-mention="${esc(c.id)}" class="px-2.5 py-1 rounded-lg text-xs font-medium bg-surface-subtle hover:bg-brand-50 text-ink-secondary hover:text-orange-700 border border-line transition flex items-center gap-1.5">
+        <span class="font-mono font-semibold">@${esc(c.id)}</span>
+        <span class="text-[10px] text-ink-muted">${esc(c.label)}</span>
       </button>
     `).join('');
     pop.classList.remove('hidden');
@@ -823,12 +1082,255 @@ Or use MCP tool ripple_set_status.
     hideMentionPopover();
   }
 
+  function renderReactionPills(m, currentActorId) {
+    const list = m.reactions || [];
+    if (list.length === 0) return '';
+    const groups = new Map();
+    for (const r of list) {
+      if (!r || !r.emoji) continue;
+      if (!groups.has(r.emoji)) groups.set(r.emoji, []);
+      groups.get(r.emoji).push(r);
+    }
+    let out = '';
+    groups.forEach((reactors, emoji) => {
+      const mine = Boolean(currentActorId && reactors.some(r => r.actorId === currentActorId));
+      const names = reactors.map(r => r.actorName || '@' + r.actorId).join(', ');
+      const cls = mine
+        ? 'bg-brand-50 border-brand-borderSubtle text-orange-700 font-semibold'
+        : 'bg-surface-subtle hover:bg-surface-muted border-line text-ink-secondary';
+      out += `<button type="button" data-action="react-msg" data-msg-id="${esc(m.id)}" data-emoji="${esc(emoji)}" title="${esc(names)}" class="px-2 py-0.5 rounded-full border ${cls} text-[11px] inline-flex items-center gap-1 transition"><span>${esc(emoji)}</span><span class="tabular-nums">${reactors.length}</span></button>`;
+    });
+    return out;
+  }
+
+  function renderReplyPreview(allMsgsById) {
+    const bar = document.getElementById('reply-preview-bar');
+    if (!bar) return;
+    if (!replyingToId) {
+      bar.classList.add('hidden');
+      bar.innerHTML = '';
+      return;
+    }
+    const q = allMsgsById.get(replyingToId);
+    if (!q) {
+      replyingToId = null;
+      bar.classList.add('hidden');
+      bar.innerHTML = '';
+      return;
+    }
+    const snippet = String(q.body || '').replace(/\s+/g, ' ').slice(0, 90);
+    bar.classList.remove('hidden');
+    bar.innerHTML = `
+      <div class="min-w-0 flex-1">
+        <div class="text-[11px] font-semibold text-orange-700">Replying to @${esc(q.actorId || q.author)}</div>
+        <div class="text-[11px] text-ink-secondary truncate">${esc(snippet)}</div>
+      </div>
+      <button type="button" data-action="cancel-quote" aria-label="Cancel quote" class="w-6 h-6 rounded-lg hover:bg-surface-muted text-ink-muted hover:text-ink flex items-center justify-center flex-shrink-0">✕</button>
+    `;
+  }
+
+  function renderThreadDrawer(allMsgsById, threadMap) {
+    const drawer = document.getElementById('thread-drawer');
+    const toggleBtn = document.getElementById('toggle-thread-btn');
+    const totalThreadedMsgs = Array.from(threadMap.values()).reduce((sum, arr) => sum + arr.length, 0);
+
+    if (toggleBtn) {
+      if (activeThreadId || totalThreadedMsgs > 0) {
+        toggleBtn.classList.remove('hidden');
+        toggleBtn.classList.add('flex');
+        toggleBtn.textContent = activeThreadId
+          ? `Thread open (${(threadMap.get(activeThreadId) || []).length})`
+          : `Threads (${totalThreadedMsgs})`;
+      } else {
+        toggleBtn.classList.add('hidden');
+        toggleBtn.classList.remove('flex');
+      }
+    }
+
+    if (!drawer) return;
+    if (!activeThreadId) {
+      drawer.classList.add('hidden');
+      drawer.classList.remove('flex');
+      return;
+    }
+
+    const root = allMsgsById.get(activeThreadId);
+    if (!root) {
+      activeThreadId = null;
+      drawer.classList.add('hidden');
+      drawer.classList.remove('flex');
+      return;
+    }
+
+    drawer.classList.remove('hidden');
+    drawer.classList.add('flex');
+
+    const replies = threadMap.get(root.id) || [];
+    const countLabel = document.getElementById('thread-count-label');
+    if (countLabel) {
+      countLabel.textContent = `#main · ${replies.length} ${replies.length === 1 ? 'reply' : 'replies'}`;
+    }
+
+    const rootPreviewEl = document.getElementById('thread-root-preview');
+    if (rootPreviewEl) {
+      const rootTime = new Date(root.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+      const theme = agentTheme(root.actorId);
+      rootPreviewEl.innerHTML = `
+        <div class="flex items-center justify-between gap-2 text-xs">
+          <div class="flex items-center gap-1.5 min-w-0">
+            <span class="font-semibold text-ink truncate">${esc(root.author)}</span>
+            ${root.authorKind !== 'human' ? `<span class="font-mono text-[11px] ${theme.handle}">@${esc(root.actorId)}</span>` : ''}
+          </div>
+          <span class="text-[10.5px] text-ink-muted tabular-nums flex-shrink-0">${esc(rootTime)}${root.editedAt ? ' (edited)' : ''}</span>
+        </div>
+        <div class="text-xs text-ink-secondary leading-relaxed break-words">${formatMessageBody(root.body, false)}</div>
+      `;
+    }
+
+    const repliesEl = document.getElementById('thread-replies-list');
+    if (repliesEl) {
+      if (replies.length === 0) {
+        repliesEl.innerHTML = `<div class="text-center text-xs text-ink-muted py-6">No replies in this thread yet.</div>`;
+      } else {
+        const currentActorId = snapshot?.whoami?.actorId;
+        repliesEl.innerHTML = replies.map(r => {
+          const rTime = new Date(r.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+          const isMe = Boolean(currentActorId && r.actorId === currentActorId);
+          const theme = agentTheme(r.actorId);
+          const rxPills = renderReactionPills(r, currentActorId);
+          const quotedReply = (r.replyToId && r.replyToId !== root.id) ? allMsgsById.get(r.replyToId) : null;
+          const replyQuoteHtml = quotedReply
+            ? `<div class="bg-white rounded-lg px-2 py-1 border-l-2 border-brand-500 text-[10.5px] text-ink-secondary truncate"><span class="font-mono font-semibold text-brand-600">@${esc(quotedReply.actorId)}</span> ${esc(String(quotedReply.body || '').replace(/\s+/g, ' ').slice(0, 80))}</div>`
+            : '';
+          const replyBodyHtml = editingMsgId === r.id
+            ? `<div class="bg-white border-2 border-brand-500 rounded-xl p-2 space-y-2"><textarea data-edit-textarea data-msg-id="${esc(r.id)}" rows="2" class="w-full bg-surface-subtle border border-line rounded-lg px-2.5 py-1.5 text-xs text-ink focus:outline-none focus:ring-2 focus:ring-brand-50 focus:border-brand-500">${esc(r.body)}</textarea><div class="flex items-center justify-end gap-1.5"><button type="button" data-action="cancel-edit-msg" class="px-2.5 py-1 rounded-lg text-[11px] font-semibold text-ink-secondary bg-white border border-line hover:bg-surface-muted transition">Cancel</button><button type="button" data-action="save-edit-msg" data-msg-id="${esc(r.id)}" class="px-3 py-1 rounded-lg text-[11px] font-semibold bg-brand-500 hover:bg-brand-600 text-white transition">Save</button></div></div>`
+            : `${replyQuoteHtml}<div class="text-xs text-ink leading-relaxed break-words whitespace-pre-wrap">${formatMessageBody(r.body, false)}</div>`;
+          return `
+            <div data-thread-reply-card="${esc(r.id)}" class="p-2.5 rounded-xl bg-surface-subtle border border-line space-y-1">
+              <div class="flex items-center justify-between gap-2 text-[11px]">
+                <div class="flex items-center gap-1.5 min-w-0">
+                  <span class="font-semibold text-ink truncate">${esc(r.author)}</span>
+                  ${r.authorKind !== 'human' ? `<span class="font-mono ${theme.handle}">@${esc(r.actorId)}</span>` : ''}
+                </div>
+                <div class="flex items-center gap-1 text-[10px] text-ink-muted flex-shrink-0">
+                  ${r.editedAt ? '<span class="italic">(edited)</span>' : ''}
+                  <span class="tabular-nums">${esc(rTime)}</span>
+                </div>
+              </div>
+              ${replyBodyHtml}
+              <div class="flex items-center justify-between gap-1 pt-0.5 flex-wrap">
+                <div class="flex items-center gap-1 flex-wrap">
+                  ${rxPills}
+                </div>
+                <div class="flex items-center gap-1 text-[10.5px] text-ink-muted">
+                  <button type="button" data-action="react-msg" data-msg-id="${esc(r.id)}" data-emoji="👍" class="hover:text-ink px-1">👍</button>
+                  ${isMe ? `<button type="button" data-action="start-edit-msg" data-msg-id="${esc(r.id)}" class="hover:text-brand-600 px-1 font-medium">Edit</button>` : ''}
+                </div>
+              </div>
+            </div>
+          `;
+        }).join('');
+      }
+    }
+  }
+
+  function renderCmdPalette() {
+    const resultsEl = document.getElementById('cmd-palette-results');
+    if (!resultsEl || !snapshot) return;
+    const q = (document.getElementById('global-search')?.value || '').trim().toLowerCase();
+    const msgs = snapshot.messages || [];
+    const agents = (snapshot.agents || []).filter(a => a.kind === 'agent' && !isObserverAgent(a));
+    const items = snapshot.items || [];
+
+    const matchedMsgs = msgs
+      .filter(m => !q || `${m.author} ${m.actorId} ${m.body}`.toLowerCase().includes(q))
+      .slice(-6)
+      .reverse();
+    const matchedAgents = agents
+      .filter(a => !q || `${a.actorName} ${a.actorId} ${a.statusText || ''}`.toLowerCase().includes(q));
+    const matchedItems = items
+      .filter(i => !q || `${i.title} ${i.body || ''} ${i.assigneeId || ''}`.toLowerCase().includes(q))
+      .slice(0, 5);
+
+    let html = `
+      <div>
+        <div class="px-2.5 py-1 text-[10.5px] font-semibold uppercase tracking-wider text-ink-muted">Quick Views</div>
+        <div class="grid grid-cols-3 gap-1.5 mt-1">
+          <button type="button" data-action="cmd-jump-tab" data-tab="chat" class="px-3 py-2 rounded-xl bg-surface-subtle hover:bg-brand-50 border border-line text-xs font-semibold text-ink text-left transition"># main Chat</button>
+          <button type="button" data-action="cmd-jump-tab" data-tab="tasks" class="px-3 py-2 rounded-xl bg-surface-subtle hover:bg-brand-50 border border-line text-xs font-semibold text-ink text-left transition">Backlog (${items.filter(i => i.status !== 'done').length})</button>
+          <button type="button" data-action="cmd-jump-tab" data-tab="runs" class="px-3 py-2 rounded-xl bg-surface-subtle hover:bg-brand-50 border border-line text-xs font-semibold text-ink text-left transition">Decisions (${(snapshot.cards || []).filter(c => c.status === 'open').length})</button>
+        </div>
+      </div>
+    `;
+
+    if (matchedAgents.length > 0) {
+      html += `
+        <div>
+          <div class="px-2.5 py-1 text-[10.5px] font-semibold uppercase tracking-wider text-ink-muted">Agents</div>
+          <div class="space-y-1 mt-1">
+            ${matchedAgents.map(a => {
+              const t = agentTheme(a.actorId);
+              return `
+                <button type="button" data-action="cmd-inspect-agent" data-actor-id="${esc(a.actorId)}" class="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl hover:bg-surface-subtle text-left transition">
+                  <div class="flex items-center gap-2 min-w-0">
+                    <span class="w-6 h-6 rounded-lg ${t.avatar} font-mono font-bold text-[10px] flex items-center justify-center flex-shrink-0">${esc((a.actorName || a.actorId).slice(0, 2).toUpperCase())}</span>
+                    <div class="min-w-0">
+                      <span class="text-xs font-semibold text-ink">${esc(a.actorName || a.actorId)}</span>
+                      <span class="font-mono text-[11px] ${t.handle} ml-1">@${esc(a.actorId)}</span>
+                    </div>
+                  </div>
+                  <span class="text-[11px] text-ink-muted truncate max-w-[160px]">${esc(a.activityState || (a.online ? 'online' : 'offline'))}</span>
+                </button>
+              `;
+            }).join('')}
+          </div>
+        </div>
+      `;
+    }
+
+    if (matchedMsgs.length > 0) {
+      html += `
+        <div>
+          <div class="px-2.5 py-1 text-[10.5px] font-semibold uppercase tracking-wider text-ink-muted">Messages (${matchedMsgs.length})</div>
+          <div class="space-y-1 mt-1">
+            ${matchedMsgs.map(m => `
+              <button type="button" data-action="cmd-jump-msg" data-msg-id="${esc(m.id)}" class="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl hover:bg-brand-50 text-left transition">
+                <div class="min-w-0 flex-1">
+                  <div class="text-xs font-semibold text-ink">${esc(m.author)} <span class="font-mono text-[10.5px] text-ink-muted">@${esc(m.actorId)}</span></div>
+                  <div class="text-[11px] text-ink-secondary truncate">${esc(m.body)}</div>
+                </div>
+                <span class="text-[10.5px] text-orange-700 font-semibold flex-shrink-0">Jump →</span>
+              </button>
+            `).join('')}
+          </div>
+        </div>
+      `;
+    }
+
+    if (matchedItems.length > 0) {
+      html += `
+        <div>
+          <div class="px-2.5 py-1 text-[10.5px] font-semibold uppercase tracking-wider text-ink-muted">Backlog</div>
+          <div class="space-y-1 mt-1">
+            ${matchedItems.map(i => `
+              <button type="button" data-action="cmd-jump-tab" data-tab="tasks" class="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl hover:bg-surface-subtle text-left transition">
+                <span class="text-xs font-medium text-ink truncate">${esc(i.title)}</span>
+                <span class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-surface-subtle border border-line text-ink-secondary flex-shrink-0">${esc(i.status)}</span>
+              </button>
+            `).join('')}
+          </div>
+        </div>
+      `;
+    }
+
+    resultsEl.innerHTML = html;
+  }
+
   function renderAll() {
     if (!snapshot) return;
-    const query = (document.getElementById('global-search')?.value || '').trim().toLowerCase();
 
     const participants = snapshot.agents || [];
-    const human = participants.find(p => p.kind === 'human');
+    const human = participants.find(p => p.kind === 'human') || (snapshot.whoami?.kind === 'human' ? snapshot.whoami : null);
     const agents = participants.filter(p => p.kind === 'agent');
     const workerAgents = agents.filter(a => !isObserverAgent(a));
     const msgs = snapshot.messages || [];
@@ -836,113 +1338,151 @@ Or use MCP tool ripple_set_status.
     const artifacts = snapshot.artifacts || [];
     const items = snapshot.items || [];
     const runs = snapshot.runs || [];
+    const currentActorId = snapshot.whoami?.actorId || human?.actorId || 'you';
 
-    // Header presence (counts active worker agents; observers stay silent)
+    // Update user initials cleanly
+    const initialsEl = document.getElementById('user-initials');
+    if (initialsEl && (snapshot.whoami?.actorName || human?.actorName)) {
+      const rawName = String(snapshot.whoami?.actorName || human?.actorName).replace(/\s*\(@[^)]+\)\s*$/, '').trim();
+      const parts = rawName.split(/\s+/).filter(Boolean);
+      const init = parts.length >= 2 ? (parts[0][0] + parts[parts.length - 1][0]) : rawName.slice(0, 2);
+      if (init) initialsEl.textContent = init.toUpperCase();
+    }
+
+    // Index all messages for quotes & side-thread counts
+    const allMsgsById = new Map(msgs.map(m => [m.id, m]));
+    const threadMap = new Map();
+    const mainMsgs = [];
+    msgs.forEach(m => {
+      if (m.threadRootId) {
+        if (!threadMap.has(m.threadRootId)) threadMap.set(m.threadRootId, []);
+        threadMap.get(m.threadRootId).push(m);
+      } else {
+        mainMsgs.push(m);
+      }
+    });
+
+    // Header presence
     const onlineAgents = workerAgents.filter(a => a.online && a.activityState !== 'offline' && a.activityState !== 'error' && a.activityState !== 'quota_exceeded');
     const presenceEl = document.getElementById('header-presence');
     if (presenceEl) {
       const downAgents = workerAgents.filter(a => a.activityState === 'error' || a.activityState === 'quota_exceeded');
-      const downSuffix = downAgents.length > 0 ? ` • ⚠️ ${downAgents.length} down (${downAgents.map(a => '@' + a.actorId).join(', ')})` : '';
-      presenceEl.textContent = `${human?.actorName || 'David'} • ${onlineAgents.length}/${workerAgents.length} AI agent${workerAgents.length === 1 ? '' : 's'} online${downSuffix}`;
+      const downSuffix = downAgents.length > 0 ? ` · ⚠️ ${downAgents.length} down (${downAgents.map(a => '@' + a.actorId).join(', ')})` : '';
+      presenceEl.textContent = `${human?.actorName || 'Workspace'} · ${onlineAgents.length}/${workerAgents.length} agent${workerAgents.length === 1 ? '' : 's'} online${downSuffix}`;
     }
     const countEl = document.getElementById('sidebar-agent-count');
     if (countEl) {
       countEl.textContent = `${onlineAgents.length}/${workerAgents.length} online`;
     }
 
-    // Sidebar Roster
-    const lastMsg = msgs[msgs.length - 1];
+    // Calm top presence pills
+    const topPillsEl = document.getElementById('top-presence-pills');
+    if (topPillsEl) {
+      topPillsEl.innerHTML = workerAgents.slice(0, 5).map(a => {
+        const s = a.activityState || (a.online ? 'online' : 'offline');
+        const dotCls = (s === 'error' || s === 'quota_exceeded')
+          ? 'bg-rose-500 animate-pulse'
+          : (s === 'thinking' || s === 'working' || s === 'discussing')
+            ? 'bg-brand-500'
+            : a.online ? 'bg-emerald-500' : 'bg-stone-300';
+        const t = agentTheme(a.actorId);
+        return `
+          <button type="button" data-action="inspect-agent" data-actor-id="${esc(a.actorId)}" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-surface-subtle hover:bg-surface-muted border border-line transition flex-shrink-0">
+            <span class="w-1.5 h-1.5 rounded-full ${dotCls}"></span>
+            <span class="font-mono font-semibold ${t.handle}">@${esc(a.actorId)}</span>
+          </button>
+        `;
+      }).join('');
+    }
+
+    // Sidebar Roster (#main stream item uses flat bg-brand-500, zero gradient)
+    const lastMsg = mainMsgs[mainMsgs.length - 1] || msgs[msgs.length - 1];
     let rosterHtml = `
-      <div data-action="switch-tab" data-tab="chat" class="p-3 rounded-2xl bg-orange-50/50 hover:bg-orange-50 transition cursor-pointer flex items-center justify-between border border-orange-100/70">
-        <div class="flex items-center space-x-3 min-w-0">
+      <div data-action="switch-tab" data-tab="chat" class="p-2.5 rounded-xl bg-brand-50 border border-brand-borderSubtle hover:bg-brand-100/70 transition cursor-pointer flex items-center justify-between gap-2">
+        <div class="flex items-center gap-2.5 min-w-0">
           <div class="relative flex-shrink-0">
-            <div class="w-10 h-10 rounded-full bg-gradient-to-br from-orange-400 to-brand-coral text-white flex items-center justify-center font-bold text-xs shadow-sm">#</div>
-            <span class="absolute -bottom-0.5 -right-0.5 w-3 h-3 bg-emerald-500 rounded-full ring-2 ring-white"></span>
+            <div class="w-9 h-9 rounded-lg bg-brand-500 text-white flex items-center justify-center font-mono font-bold text-xs">#</div>
+            <span class="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 bg-emerald-500 rounded-full ring-2 ring-white"></span>
           </div>
           <div class="min-w-0">
-            <p class="text-sm font-semibold text-slate-900 truncate">main</p>
-            <p class="text-xs text-brand-coral truncate font-medium">${esc(lastMsg ? lastMsg.author + ': ' + lastMsg.body : 'Active workspace channel')}</p>
+            <p class="text-xs font-bold text-ink truncate">main</p>
+            <p class="text-[11px] text-orange-700 truncate font-medium">${esc(lastMsg ? lastMsg.author + ': ' + lastMsg.body : 'Active workspace stream')}</p>
           </div>
         </div>
-        <span class="text-[11px] text-slate-400 flex-shrink-0 ml-2">${esc(msgs.length)}</span>
+        <span class="text-[10.5px] font-semibold text-orange-700 tabular-nums flex-shrink-0">${esc(mainMsgs.length)}</span>
       </div>
     `;
 
     if (agents.length === 0) {
       rosterHtml += `
-        <div class="p-4 text-center rounded-2xl bg-slate-50/70 border border-dashed border-slate-200 mt-2">
-          <p class="text-xs text-slate-500 font-medium">No agents invited yet</p>
-          <p class="text-[11px] text-slate-400 mt-0.5">Tap Invite above to generate a prompt for Antigravity or Muse.</p>
+        <div class="p-4 text-center rounded-2xl bg-surface-subtle border border-dashed border-line mt-2">
+          <p class="text-xs text-ink-secondary font-medium">No agents invited yet</p>
+          <p class="text-[11px] text-ink-muted mt-0.5">Tap Invite above to generate an MCP onboarding prompt.</p>
         </div>
       `;
     }
 
     agents.forEach(a => {
-      const isAgy = a.actorId === 'agy';
-      const badgeBg = isAgy ? 'bg-orange-100 text-brand-coral ring-orange-200' : 'bg-violet-100 text-violet-600 ring-violet-200';
-      const initials = (a.actorName || a.actorId || 'A').slice(0, 2).toUpperCase();
+      const theme = agentTheme(a.actorId);
+      const initials = (a.actorName || a.actorId || 'A').replace(/\s*\(@[^)]+\)\s*$/, '').slice(0, 2).toUpperCase();
       const state = a.activityState || (a.online ? 'online' : 'offline');
 
-      // Status indicator dot (bottom-right of avatar)
-      let statusDot = '<span class="absolute -bottom-0.5 -right-0.5 w-3 h-3 bg-slate-300 rounded-full ring-2 ring-white" title="Offline"></span>';
+      let statusDot = '<span class="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 bg-stone-300 rounded-full ring-2 ring-white" title="Offline"></span>';
       if (state === 'error' || state === 'quota_exceeded') {
-        statusDot = '<span class="absolute -bottom-0.5 -right-0.5 w-3 h-3 bg-rose-500 rounded-full ring-2 ring-white animate-pulse" title="Error / Down"></span>';
+        statusDot = '<span class="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 bg-rose-500 rounded-full ring-2 ring-white animate-pulse" title="Error / Down"></span>';
       } else if (state === 'thinking') {
-        statusDot = '<span class="absolute -bottom-0.5 -right-0.5 w-3 h-3 bg-amber-500 rounded-full ring-2 ring-white animate-pulse" title="Thinking"></span>';
+        statusDot = '<span class="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 bg-amber-500 rounded-full ring-2 ring-white animate-pulse" title="Thinking"></span>';
       } else if (state === 'discussing') {
-        statusDot = '<span class="absolute -bottom-0.5 -right-0.5 w-3 h-3 bg-sky-500 rounded-full ring-2 ring-white" title="Discussing"></span>';
+        statusDot = '<span class="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 bg-agy rounded-full ring-2 ring-white" title="Discussing"></span>';
       } else if (state === 'working') {
-        statusDot = '<span class="absolute -bottom-0.5 -right-0.5 w-3 h-3 bg-orange-500 rounded-full ring-2 ring-white" title="Working"></span>';
+        statusDot = '<span class="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 bg-brand-500 rounded-full ring-2 ring-white" title="Working"></span>';
       } else if (state === 'idle' || state === 'online') {
-        statusDot = '<span class="absolute -bottom-0.5 -right-0.5 w-3 h-3 bg-emerald-500 rounded-full ring-2 ring-white" title="Online"></span>';
+        statusDot = '<span class="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 bg-emerald-500 rounded-full ring-2 ring-white" title="Online"></span>';
       }
 
-      // Status pill badge beside name
       let stateBadge = '';
       if (state === 'quota_exceeded') {
-        stateBadge = '<span class="text-[9px] font-semibold px-1.5 py-0.5 bg-rose-100 text-rose-700 rounded-full">Quota Exceeded</span>';
+        stateBadge = '<span class="text-[9.5px] font-semibold px-1.5 py-0.5 bg-rose-50 text-rose-700 border border-rose-200 rounded-full">Quota Exceeded</span>';
       } else if (state === 'error') {
-        stateBadge = '<span class="text-[9px] font-semibold px-1.5 py-0.5 bg-rose-100 text-rose-700 rounded-full">Error</span>';
+        stateBadge = '<span class="text-[9.5px] font-semibold px-1.5 py-0.5 bg-rose-50 text-rose-700 border border-rose-200 rounded-full">Error</span>';
       } else if (state === 'thinking') {
-        stateBadge = '<span class="text-[9px] font-medium px-1.5 py-0.5 bg-amber-50 text-amber-700 border border-amber-200/60 rounded-full">Thinking</span>';
+        stateBadge = '<span class="text-[9.5px] font-medium px-1.5 py-0.5 bg-amber-50 text-amber-800 border border-amber-200 rounded-full">Thinking</span>';
       } else if (state === 'discussing') {
-        stateBadge = '<span class="text-[9px] font-medium px-1.5 py-0.5 bg-sky-50 text-sky-700 border border-sky-200/60 rounded-full">Discussing</span>';
+        stateBadge = '<span class="text-[9.5px] font-medium px-1.5 py-0.5 bg-agy-soft text-agy border border-agy-border rounded-full">Discussing</span>';
       } else if (state === 'working') {
-        stateBadge = '<span class="text-[9px] font-medium px-1.5 py-0.5 bg-orange-50 text-brand-coral border border-orange-200/60 rounded-full">Working</span>';
+        stateBadge = '<span class="text-[9.5px] font-medium px-1.5 py-0.5 bg-brand-50 text-orange-700 border border-brand-borderSubtle rounded-full">Working</span>';
       } else if (state === 'idle') {
-        stateBadge = '<span class="text-[9px] font-medium px-1.5 py-0.5 bg-emerald-50 text-emerald-700 border border-emerald-200/60 rounded-full">Idle</span>';
+        stateBadge = '<span class="text-[9.5px] font-medium px-1.5 py-0.5 bg-emerald-50 text-emerald-700 border border-emerald-200 rounded-full">Idle</span>';
       } else if (state === 'offline') {
-        stateBadge = '<span class="text-[9px] font-medium px-1.5 py-0.5 bg-slate-100 text-slate-400 rounded-full">Offline</span>';
+        stateBadge = '<span class="text-[9.5px] font-medium px-1.5 py-0.5 bg-surface-muted text-ink-muted rounded-full">Offline</span>';
       }
 
-      // Status sub-line description
-      let statusSubline = `<p class="text-xs text-slate-400 truncate">Tap to @${esc(a.actorId)} in chat</p>`;
+      let statusSubline = `<p class="text-[11px] text-ink-muted truncate">Tap to @${esc(a.actorId)} in chat</p>`;
       if (state === 'error' || state === 'quota_exceeded') {
         const errText = a.errorDetail || a.statusText || 'Error reported';
-        statusSubline = `<p class="text-[11px] text-rose-600 truncate font-medium" title="${esc(errText)}">⚠️ ${esc(errText)}</p>`;
+        statusSubline = `<p class="text-[11px] text-rose-700 truncate font-medium" title="${esc(errText)}">⚠️ ${esc(errText)}</p>`;
       } else if (a.statusText) {
-        statusSubline = `<p class="text-xs text-slate-600 truncate font-normal" title="${esc(a.statusText)}">${esc(a.statusText)}</p>`;
+        statusSubline = `<p class="text-[11px] text-ink-secondary truncate" title="${esc(a.statusText)}">${esc(a.statusText)}</p>`;
       }
 
       rosterHtml += `
-        <div data-action="insert-agent-tag" data-actor-id="${esc(a.actorId)}" class="p-3 rounded-2xl hover:bg-slate-50 transition cursor-pointer flex items-center justify-between group">
-          <div class="flex items-center space-x-3 min-w-0">
+        <div data-action="insert-agent-tag" data-actor-id="${esc(a.actorId)}" class="p-2.5 rounded-xl hover:bg-surface-subtle border border-transparent hover:border-line transition cursor-pointer flex items-center justify-between group">
+          <div class="flex items-center gap-2.5 min-w-0">
             <div class="relative flex-shrink-0">
-              <div class="w-10 h-10 rounded-full ${badgeBg} flex items-center justify-center font-semibold text-xs ring-1">${esc(initials)}</div>
+              <div class="w-9 h-9 rounded-lg ${theme.avatar} flex items-center justify-center font-mono font-bold text-xs">${esc(initials)}</div>
               ${statusDot}
             </div>
             <div class="min-w-0">
-              <div class="flex items-center space-x-1.5 flex-wrap gap-y-0.5">
-                <p class="text-sm font-medium text-slate-800 truncate">${esc(a.actorName || a.actorId)}</p>
-                <span class="text-[10px] px-1 bg-slate-100 text-slate-500 rounded">AI</span>
+              <div class="flex items-center gap-1 flex-wrap">
+                <p class="text-xs font-semibold text-ink truncate">${esc(a.actorName || a.actorId)}</p>
                 ${stateBadge}
               </div>
               ${statusSubline}
             </div>
           </div>
           <div class="flex items-center gap-1 flex-shrink-0 ml-1">
-            <button type="button" data-action="inspect-agent" data-actor-id="${esc(a.actorId)}" title="Inspect agent status &amp; locks" class="opacity-70 hover:opacity-100 text-[10px] text-slate-500 hover:text-brand-coral px-2 py-1 rounded-full hover:bg-orange-50 transition">Info</button>
-            <button type="button" data-action="revoke-agent" data-actor-id="${esc(a.actorId)}" title="Revoke access" class="opacity-60 hover:opacity-100 text-[10px] text-slate-400 hover:text-rose-600 px-2 py-1 rounded-full hover:bg-rose-50 transition">Revoke</button>
+            <button type="button" data-action="inspect-agent" data-actor-id="${esc(a.actorId)}" title="Inspect agent status &amp; locks" class="text-[10.5px] font-medium text-ink-secondary hover:text-ink px-2 py-1 rounded-lg bg-white border border-line hover:bg-surface-muted transition">Info</button>
+            <button type="button" data-action="revoke-agent" data-actor-id="${esc(a.actorId)}" title="Revoke access" class="lg:hidden lg:group-hover:inline-flex text-[10.5px] font-medium text-ink-muted hover:text-rose-700 px-1.5 py-1 rounded-lg hover:bg-rose-50 transition">Revoke</button>
           </div>
         </div>
       `;
@@ -950,14 +1490,14 @@ Or use MCP tool ripple_set_status.
     const rosterEl = document.getElementById('sidebar-roster');
     if (rosterEl) rosterEl.innerHTML = rosterHtml;
 
-    // 1-Tap Reset & Continue Banner (only when burst-throttled or opt-in hop cap is near/reached)
+    // 1-Tap Reset & Continue Banner
     const hopBanner = document.getElementById('hop-banner');
     const dh = snapshot.dialogueHealth;
     if (hopBanner) {
       const hasHardCap = dh && typeof dh.maxAgentHops === 'number' && dh.maxAgentHops > 0;
       const nearHardCap = hasHardCap && dh.hopCount >= Math.max(1, dh.maxAgentHops - 3);
       if (dh && (dh.paused || nearHardCap)) {
-        hopBanner.className = `rounded-2xl px-3.5 py-2 flex items-center justify-between gap-2 text-xs border ${dh.paused ? 'bg-rose-50 border-rose-200 text-rose-800' : 'bg-amber-50 border-amber-200 text-amber-800'}`;
+        hopBanner.className = `rounded-xl px-3 py-2 flex items-center justify-between gap-2 text-xs border ${dh.paused ? 'bg-rose-50 border-rose-200 text-rose-800' : 'bg-amber-50 border-amber-200 text-amber-800'}`;
         const label = hasHardCap
           ? (dh.paused
               ? `⏸️ Agents paused at ${dh.hopCount}/${dh.maxAgentHops} autonomous turns`
@@ -965,7 +1505,7 @@ Or use MCP tool ripple_set_status.
           : `⏳ Rapid agent burst (${dh.burstCount}/${dh.burstLimit} in ${dh.burstWindowSec}s) — auto-resumes shortly`;
         hopBanner.innerHTML = `
           <span class="font-medium truncate">${esc(label)}</span>
-          <button type="button" data-action="reset-hops" class="flex-shrink-0 px-3 py-1 rounded-full text-[11px] font-semibold bg-brand-coral hover:bg-brand-coralHover text-white shadow-sm transition">Continue Now</button>
+          <button type="button" data-action="reset-hops" class="flex-shrink-0 px-3 py-1 rounded-lg text-[11px] font-semibold bg-brand-500 hover:bg-brand-600 text-white transition">Continue Now</button>
         `;
       } else {
         hopBanner.className = 'hidden';
@@ -984,8 +1524,8 @@ Or use MCP tool ripple_set_status.
         actBar.classList.remove('hidden');
         actBar.innerHTML = interesting.map(a => {
           const s = a.activityState;
-          let dotCls = 'bg-sky-500';
-          let pillCls = 'bg-sky-50 text-sky-700 border-sky-200/70';
+          let dotCls = 'bg-agy';
+          let pillCls = 'bg-agy-soft text-agy border-agy-border';
           let label = s;
           if (s === 'error' || s === 'quota_exceeded') {
             dotCls = 'bg-rose-500 animate-pulse';
@@ -993,16 +1533,16 @@ Or use MCP tool ripple_set_status.
             label = s === 'quota_exceeded' ? 'quota exceeded' : 'error';
           } else if (s === 'thinking') {
             dotCls = 'bg-amber-500 animate-pulse';
-            pillCls = 'bg-amber-50 text-amber-800 border-amber-200/70';
+            pillCls = 'bg-amber-50 text-amber-800 border-amber-200';
           } else if (s === 'working') {
-            dotCls = 'bg-orange-500';
-            pillCls = 'bg-orange-50 text-brand-coral border-orange-200/70';
+            dotCls = 'bg-brand-500';
+            pillCls = 'bg-brand-50 text-orange-700 border-brand-borderSubtle';
           }
           const detail = (s === 'error' || s === 'quota_exceeded') ? (a.errorDetail || a.statusText || '') : (a.statusText || '');
           return `
             <button type="button" data-action="inspect-agent" data-actor-id="${esc(a.actorId)}" title="${esc(detail || label)}" class="flex-shrink-0 inline-flex items-center gap-1.5 text-[11px] px-2.5 py-1 rounded-full border ${pillCls} hover:opacity-90 transition">
-              <span class="w-2 h-2 rounded-full ${dotCls}"></span>
-              <span class="font-semibold">@${esc(a.actorId)}</span>
+              <span class="w-1.5 h-1.5 rounded-full ${dotCls}"></span>
+              <span class="font-mono font-semibold">@${esc(a.actorId)}</span>
               <span>${esc(label)}</span>
             </button>
           `;
@@ -1013,61 +1553,134 @@ Or use MCP tool ripple_set_status.
       }
     }
 
-    // Chat Stream
-    const filteredMsgs = query ? msgs.filter(m => (m.body + ' ' + m.author).toLowerCase().includes(query)) : msgs;
+    // Quote preview above composer
+    renderReplyPreview(allMsgsById);
+
+    // Chat Stream (Main timeline messages only; side-thread replies live in Thread Drawer)
     let chatHtml = `
       <div class="flex justify-center">
-        <span class="text-[11px] font-medium text-slate-400 bg-slate-50 border border-slate-100 px-3 py-1 rounded-full">
+        <span class="text-[11px] font-medium text-ink-muted bg-surface-subtle border border-line px-3 py-1 rounded-full">
           Today · Synchronized workspace
         </span>
       </div>
     `;
 
-    filteredMsgs.forEach(m => {
+    mainMsgs.forEach(m => {
       const isHuman = m.authorKind === 'human';
+      const isAuthor = m.actorId === currentActorId;
       const time = new Date(m.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
       const reads = m.readBy || [];
       const readPills = reads.map(r => {
         const icon = r.ack ? (r.emoji || '✅') : '👀';
         const title = `${r.actorName || r.actorId} ${r.ack ? 'acknowledged' : 'read'} at ${new Date(r.readAt).toLocaleTimeString()}`;
-        return `<span title="${esc(title)}" class="inline-flex items-center gap-0.5 text-[10px] px-1.5 py-0.5 rounded-full ${r.ack ? 'bg-emerald-50 text-emerald-700 border border-emerald-200/70' : 'bg-slate-100 text-slate-500'}">${esc(icon)} @${esc(r.actorId)}</span>`;
+        return `<span title="${esc(title)}" class="inline-flex items-center gap-0.5 text-[10px] px-1.5 py-0.5 rounded-full ${r.ack ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-surface-subtle border border-line text-ink-muted'}">${esc(icon)} @${esc(r.actorId)}</span>`;
       }).join('');
 
+      const quotedMsg = m.replyToId ? allMsgsById.get(m.replyToId) : null;
+      const quoteBlock = quotedMsg ? (() => {
+        const qt = agentTheme(quotedMsg.actorId);
+        const snippet = String(quotedMsg.body || '').replace(/\s+/g, ' ').slice(0, 120);
+        if (isHuman && editingMsgId !== m.id) {
+          return `<button type="button" data-action="jump-to-msg" data-msg-id="${esc(quotedMsg.id)}" class="w-full text-left bg-white/10 hover:bg-white/15 rounded-lg px-2.5 py-1.5 mb-2 border-l-2 border-brand-400 text-xs block transition"><span class="font-mono text-[10.5px] font-semibold text-orange-300">@${esc(quotedMsg.actorId)}</span><div class="text-[11px] text-stone-200 truncate mt-0.5">${esc(snippet)}</div></button>`;
+        }
+        return `<button type="button" data-action="jump-to-msg" data-msg-id="${esc(quotedMsg.id)}" class="w-full text-left bg-white hover:bg-surface-muted/40 rounded-lg px-2.5 py-1.5 mb-2 border-l-2 ${qt.quoteBorder} text-xs block transition"><span class="inline-block font-mono text-[10.5px] font-semibold ${qt.quotePill} px-1.5 py-0.5 rounded">@${esc(quotedMsg.actorId)}</span><div class="text-[11px] text-ink-secondary truncate mt-0.5">${esc(snippet)}</div></button>`;
+      })() : '';
+
+      const rxPills = renderReactionPills(m, currentActorId);
+      const threadReplies = threadMap.get(m.id) || [];
+      const threadPill = threadReplies.length > 0
+        ? `<button type="button" data-action="open-thread" data-msg-id="${esc(m.id)}" class="px-2.5 py-0.5 rounded-full bg-brand-50 border border-brand-borderSubtle text-[11px] font-semibold text-orange-700 hover:bg-brand-100 transition inline-flex items-center gap-1">${threadReplies.length} ${threadReplies.length === 1 ? 'reply' : 'replies'} · View thread →</button>`
+        : '';
+
+      const showEmojiPicker = emojiPickerMsgId === m.id;
+      const emojiPickerHtml = showEmojiPicker ? `
+        <div class="mt-1 inline-flex flex-wrap gap-1 bg-white border border-line rounded-xl p-1.5 shadow-card z-20">
+          ${EXTENDED_EMOJIS.map(em => `<button type="button" data-action="react-msg" data-msg-id="${esc(m.id)}" data-emoji="${esc(em)}" class="w-7 h-7 rounded-lg hover:bg-surface-subtle flex items-center justify-center text-sm transition">${esc(em)}</button>`).join('')}
+        </div>
+      ` : '';
+
+      const quickReactBtns = QUICK_EMOJIS.map(em =>
+        `<button type="button" data-action="react-msg" data-msg-id="${esc(m.id)}" data-emoji="${esc(em)}" title="React ${esc(em)}" class="px-1.5 py-0.5 rounded-lg hover:bg-surface-subtle transition flex-shrink-0">${esc(em)}</button>`
+      ).join('');
+
+      const actionsToolbar = `
+        <div class="msg-actions ${showEmojiPicker ? 'force-visible' : ''} flex flex-nowrap overflow-x-auto no-scrollbar max-w-full items-center gap-1 text-[10.5px] sm:text-[11px] text-ink-muted">
+          <div class="inline-flex items-center bg-white border border-line rounded-lg px-1 py-0.5 shadow-bubble flex-shrink-0">
+            ${quickReactBtns}
+            <button type="button" data-action="toggle-msg-emoji-picker" data-msg-id="${esc(m.id)}" title="More emojis" class="px-1.5 py-0.5 rounded-lg hover:bg-surface-subtle font-semibold text-ink-secondary flex-shrink-0">+</button>
+          </div>
+          <button type="button" data-action="quote-msg" data-msg-id="${esc(m.id)}" class="px-2 py-0.5 rounded-lg bg-white border border-line hover:bg-surface-subtle text-ink-secondary font-medium transition flex-shrink-0">Reply</button>
+          <button type="button" data-action="open-thread" data-msg-id="${esc(m.id)}" class="px-2 py-0.5 rounded-lg bg-white border border-line hover:bg-surface-subtle text-ink-secondary font-medium transition flex-shrink-0">Thread</button>
+          ${isAuthor ? `<button type="button" data-action="start-edit-msg" data-msg-id="${esc(m.id)}" class="px-2 py-0.5 rounded-lg bg-white border border-line hover:border-brand-borderSubtle hover:text-orange-700 font-medium transition flex-shrink-0">Edit</button>` : ''}
+          ${!isHuman ? `<button type="button" data-action="ack-msg" data-msg-id="${esc(m.id)}" class="px-2 py-0.5 rounded-lg bg-white border border-line hover:text-emerald-700 font-medium transition flex-shrink-0">✓ Ack</button>` : ''}
+          <button type="button" data-action="copy-msg" data-msg-id="${esc(m.id)}" class="px-2 py-0.5 rounded-lg bg-white border border-line hover:text-ink font-medium transition flex-shrink-0">Copy</button>
+        </div>
+      `;
+
+      const editBoxHtml = editingMsgId === m.id ? `
+        <div class="w-full max-w-lg bg-white border-2 border-brand-500 rounded-2xl p-3 space-y-2 shadow-bubble">
+          <textarea data-edit-textarea data-msg-id="${esc(m.id)}" rows="2" class="w-full bg-surface-subtle border border-line rounded-xl px-3 py-2 text-xs sm:text-sm text-ink focus:outline-none focus:ring-2 focus:ring-brand-50 focus:border-brand-500">${esc(m.body)}</textarea>
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-[10.5px] text-ink-muted hidden sm:inline">Esc to cancel · ↵ to save</span>
+            <div class="flex items-center gap-1.5 ml-auto">
+              <button type="button" data-action="cancel-edit-msg" class="px-3 py-1.5 rounded-lg text-xs font-semibold text-ink-secondary bg-white border border-line hover:bg-surface-muted transition">Cancel</button>
+              <button type="button" data-action="save-edit-msg" data-msg-id="${esc(m.id)}" class="px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-brand-500 hover:bg-brand-600 text-white transition">Save</button>
+            </div>
+          </div>
+        </div>
+      ` : '';
+
       if (isHuman) {
+        const bubbleHtml = editingMsgId === m.id ? editBoxHtml : `
+          <div class="bg-ink text-stone-50 rounded-2xl rounded-tr-sm px-4 py-2.5 shadow-bubble text-[13.5px] leading-relaxed">${quoteBlock}<div class="whitespace-pre-wrap break-words">${formatMessageBody(m.body, true)}</div></div>
+        `;
         chatHtml += `
-          <div class="flex justify-end items-end space-x-2">
-            <div class="flex flex-col items-end max-w-xl">
-              <div class="bg-white border border-slate-200/80 rounded-2xl rounded-tr-sm px-4 py-3 shadow-bubble text-slate-800 text-sm leading-relaxed whitespace-pre-wrap break-words">${formatMessageBody(m.body)}</div>
-              <div class="flex flex-wrap items-center justify-end gap-1.5 mt-1 mr-1">
+          <div data-msg-card="${esc(m.id)}" class="msg-group flex justify-end items-end gap-2">
+            <div class="flex flex-col items-end max-w-full sm:max-w-xl min-w-0">
+              <div class="flex items-center gap-1.5 text-[11px] text-ink-muted mb-1 px-1">
+                ${m.editedAt ? '<span class="text-[10px] italic">(edited)</span>' : ''}
+                <span class="tabular-nums">${esc(time)}</span>
+                <span class="font-semibold text-ink">${esc(m.author)}</span>
+              </div>
+              ${bubbleHtml}
+              <div class="flex flex-wrap items-center justify-end gap-1.5 mt-1.5">
+                ${rxPills}
+                ${threadPill}
                 ${readPills}
-                <span class="text-[10px] text-slate-400">${esc(time)}</span>
+              </div>
+              <div class="flex flex-col items-end mt-1 max-w-full">
+                ${actionsToolbar}
+                ${emojiPickerHtml}
               </div>
             </div>
-            <div class="w-7 h-7 rounded-full bg-amber-100 text-amber-800 flex items-center justify-center text-[10px] font-semibold mb-4 flex-shrink-0">DD</div>
           </div>
         `;
       } else {
-        const isAgy = m.actorId === 'agy' || m.authorId === 'agy';
-        const avatarStyle = isAgy ? 'bg-brand-coral text-white' : 'bg-violet-500 text-white';
-        const bubbleStyle = isAgy ? 'bg-brand-peachBg border-brand-borderSubtle' : 'bg-violet-50/50 border-violet-100';
-        const nameStyle = isAgy ? 'text-brand-coral' : 'text-violet-700';
+        const theme = agentTheme(m.actorId || m.authorId);
+        const bubbleHtml = editingMsgId === m.id ? editBoxHtml : `
+          <div class="${theme.bubble} border rounded-2xl rounded-tl-sm px-4 py-3 text-ink text-[13.5px] leading-relaxed shadow-bubble">${quoteBlock}<div class="whitespace-pre-wrap break-words">${formatMessageBody(m.body, false)}</div></div>
+        `;
         chatHtml += `
-          <div class="flex items-start space-x-3 max-w-2xl">
-            <div class="w-8 h-8 rounded-full ${avatarStyle} flex items-center justify-center flex-shrink-0 shadow-sm mt-0.5 text-xs font-bold">
-              ${esc((m.author || 'A').slice(0, 1).toUpperCase())}
+          <div data-msg-card="${esc(m.id)}" class="msg-group flex items-start gap-2.5 max-w-full sm:max-w-2xl">
+            <div class="w-8 h-8 rounded-lg ${theme.avatar} flex items-center justify-center flex-shrink-0 mt-0.5 text-xs font-mono font-bold">
+              ${esc((m.author || 'A').replace(/\s*\(@[^)]+\)\s*$/, '').slice(0, 2).toUpperCase())}
             </div>
             <div class="flex-1 min-w-0">
-              <div class="${bubbleStyle} border rounded-2xl rounded-tl-sm p-4 text-slate-800 text-sm leading-relaxed shadow-sm">
-                <div class="flex items-center space-x-2 mb-1.5">
-                  <span class="font-semibold text-xs ${nameStyle}">${esc(m.author)}</span>
-                  <span class="text-[10px] text-slate-400">${esc(time)}</span>
-                </div>
-                <div class="text-slate-700 whitespace-pre-wrap break-words">${formatMessageBody(m.body)}</div>
+              <div class="flex items-center gap-1.5 text-xs mb-1">
+                <span class="font-semibold text-ink">${esc(m.author)}</span>
+                <span class="font-mono text-[11px] font-medium ${theme.handle}">@${esc(m.actorId)}</span>
+                <span class="text-[10.5px] text-ink-muted tabular-nums">${esc(time)}</span>
+                ${m.editedAt ? '<span class="text-[10px] text-ink-muted italic">(edited)</span>' : ''}
               </div>
-              <div class="flex flex-wrap items-center gap-2 mt-1 pl-1 text-slate-400 text-[11px]">
-                <button type="button" data-action="ack-msg" data-msg-id="${esc(m.id)}" class="hover:text-emerald-600 transition">✓ Ack</button>
-                <button type="button" data-action="copy-msg" data-msg-id="${esc(m.id)}" class="hover:text-slate-600 transition">Copy</button>
+              ${bubbleHtml}
+              <div class="flex flex-wrap items-center gap-1.5 mt-1.5">
+                ${rxPills}
+                ${threadPill}
                 ${readPills}
+              </div>
+              <div class="mt-1">
+                ${actionsToolbar}
+                ${emojiPickerHtml}
               </div>
             </div>
           </div>
@@ -1081,7 +1694,7 @@ Or use MCP tool ripple_set_status.
         : ['approve', 'approve_with_change', 'reject'];
       const labelMap = {
         approve: 'Approve',
-        approve_with_change: 'With Change',
+        approve_with_change: 'Change',
         reject: 'Reject',
       };
       return opts.map((opt, idx) => {
@@ -1090,25 +1703,25 @@ Or use MCP tool ripple_set_status.
         const isPrimary = key === 'approve' || (idx === 0 && !opts.includes('approve'));
         const isReject = key === 'reject';
         const cls = isPrimary
-          ? 'px-3.5 py-1.5 rounded-full bg-brand-coral hover:bg-brand-coralHover text-white text-xs font-semibold transition'
+          ? 'px-3.5 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold transition'
           : isReject
-            ? 'px-3.5 py-1.5 rounded-full bg-white border border-slate-200 hover:text-rose-600 text-slate-500 text-xs font-medium transition'
-            : 'px-3.5 py-1.5 rounded-full bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-medium transition';
+            ? 'px-3.5 py-1.5 rounded-lg bg-white border border-line text-ink hover:text-rose-700 hover:border-rose-200 text-xs font-semibold transition'
+            : 'px-3.5 py-1.5 rounded-lg bg-white border border-line hover:bg-surface-subtle text-ink text-xs font-semibold transition';
         return `<button type="button" data-action="answer-card" data-card-id="${esc(c.id)}" data-option="${esc(key)}" class="${cls}">${esc(label)}</button>`;
       }).join('');
     };
 
-    // Inline pending decision cards
+    // Inline pending decision cards (zero red buttons, flat Emerald Approve)
     const openCards = cards.filter(c => c.status === 'open');
     openCards.forEach(c => {
       chatHtml += `
-        <div class="max-w-xl mx-auto bg-orange-50/70 border border-orange-200/70 rounded-2xl p-4 shadow-sm">
+        <div class="max-w-xl mx-auto bg-white border border-brand-borderSubtle rounded-2xl p-4 shadow-card">
           <div class="flex items-center justify-between gap-2 mb-2">
-            <span class="text-xs font-semibold text-brand-coral">Decision Gate</span>
-            <span class="text-[10px] font-mono text-slate-400">pin ${esc((c.pin?.value || '').slice(0, 7))}</span>
+            <span class="px-2 py-0.5 rounded-full bg-brand-50 text-orange-700 border border-brand-borderSubtle text-[11px] font-semibold">Decision Gate</span>
+            <span class="text-[10.5px] font-mono text-ink-muted">pin ${esc((c.pin?.value || '').slice(0, 7))}</span>
           </div>
-          <p class="text-sm text-slate-800 font-medium mb-3">${esc(c.prompt)}</p>
-          ${c.diffPreview ? `<pre class="mb-3 bg-white border border-slate-200/70 p-2.5 rounded-xl text-[11px] overflow-x-auto text-slate-600">${esc(c.diffPreview)}</pre>` : ''}
+          <p class="text-sm text-ink font-medium mb-3">${esc(c.prompt)}</p>
+          ${c.diffPreview ? `<pre class="mb-3 bg-surface-code border border-line p-2.5 rounded-xl text-[11px] font-mono overflow-x-auto text-ink-secondary">${esc(c.diffPreview)}</pre>` : ''}
           <div class="flex flex-wrap gap-2">
             ${renderCardOptionButtons(c)}
           </div>
@@ -1121,14 +1734,14 @@ Or use MCP tool ripple_set_status.
       const icon = a.kind === 'pr' ? 'PR' : (a.kind === 'gdoc' ? 'Doc' : 'File');
       const href = safeHref(a.url || a.ref);
       const linkHtml = href
-        ? `<a href="${esc(href)}" target="_blank" rel="noopener noreferrer" class="text-xs font-semibold text-brand-coral hover:underline flex-shrink-0">Open ↗</a>`
-        : `<span class="text-xs font-mono text-slate-400 flex-shrink-0 truncate max-w-[140px]">${esc(a.ref || '')}</span>`;
+        ? `<a href="${esc(href)}" target="_blank" rel="noopener noreferrer" class="text-xs font-semibold text-brand-600 hover:underline flex-shrink-0">Open ↗</a>`
+        : `<span class="text-xs font-mono text-ink-muted flex-shrink-0 truncate max-w-[140px]">${esc(a.ref || '')}</span>`;
       chatHtml += `
-        <div class="max-w-xl ml-11 bg-slate-50 border border-slate-200/70 rounded-2xl px-4 py-3 flex items-center justify-between gap-3">
+        <div class="max-w-xl sm:ml-10 bg-surface-subtle border border-line rounded-2xl px-4 py-3 flex items-center justify-between gap-3">
           <div class="min-w-0">
             <div class="flex items-center gap-2">
-              <span class="text-[10px] font-semibold uppercase px-2 py-0.5 rounded-full bg-white border border-slate-200 text-slate-600">${esc(icon)}</span>
-              <span class="text-xs font-semibold text-slate-800 truncate">${esc(a.label || a.ref)}</span>
+              <span class="text-[10px] font-mono font-semibold uppercase px-2 py-0.5 rounded-lg bg-white border border-line text-ink-secondary">${esc(icon)}</span>
+              <span class="text-xs font-semibold text-ink truncate">${esc(a.label || a.ref)}</span>
             </div>
           </div>
           ${linkHtml}
@@ -1150,6 +1763,12 @@ Or use MCP tool ripple_set_status.
       lastRenderedMsgCount = msgs.length;
     }
 
+    // Render Thread Drawer & Command Palette
+    renderThreadDrawer(allMsgsById, threadMap);
+    if (document.getElementById('cmd-palette-modal')?.classList.contains('open')) {
+      renderCmdPalette();
+    }
+
     // Badges
     const pendingTasks = items.filter(i => i.status !== 'done');
     ['tasks-badge', 'side-tasks-badge'].forEach(id => {
@@ -1167,14 +1786,16 @@ Or use MCP tool ripple_set_status.
       }
     });
 
-    // Backlog List (active & open first, sorted by priority, with Completed section below)
-    const filteredItems = query ? items.filter(i => (i.title + ' ' + (i.body || '')).toLowerCase().includes(query)) : items;
+    // Backlog List (filtered + priority-sorted)
+    const statusFiltered = taskFilter === 'all'
+      ? items
+      : items.filter(i => i.status === taskFilter);
     const statusRank = { active: 0, open: 1, done: 2, dropped: 3 };
     const prioRank = p => {
       const m = String(p || 'P2').match(/(\d+)/);
       return m ? Number(m[1]) : 9;
     };
-    const sortedItems = [...filteredItems].sort((a, b) => {
+    const sortedItems = [...statusFiltered].sort((a, b) => {
       const sr = (statusRank[a.status] ?? 9) - (statusRank[b.status] ?? 9);
       if (sr !== 0) return sr;
       return prioRank(a.priority) - prioRank(b.priority);
@@ -1184,16 +1805,16 @@ Or use MCP tool ripple_set_status.
     const renderItemCard = item => {
       const resHref = safeHref(item.resultUrl);
       return `
-        <div class="p-3.5 rounded-2xl bg-slate-50/70 hover:bg-slate-50 border border-slate-100 flex items-start gap-3 transition">
-          <input type="checkbox" ${item.status === 'done' ? 'checked' : ''} data-action="toggle-task" data-item-id="${esc(item.id)}" class="mt-1 rounded text-brand-coral focus:ring-orange-200 border-slate-300 cursor-pointer" />
+        <div class="p-3.5 rounded-2xl bg-surface-subtle hover:bg-surface-muted/40 border border-line flex items-start gap-3 transition">
+          <input type="checkbox" ${item.status === 'done' ? 'checked' : ''} data-action="toggle-task" data-item-id="${esc(item.id)}" class="mt-1 rounded text-brand-500 focus:ring-brand-50 border-line cursor-pointer" />
           <div class="flex-1 min-w-0">
-            <div class="text-sm font-medium text-slate-800 ${item.status === 'done' ? 'line-through text-slate-400' : ''}">${esc(item.title)}</div>
-            ${item.body ? `<div class="text-xs text-slate-500 mt-0.5 break-words">${formatMessageBody(item.body)}</div>` : ''}
+            <div class="text-sm font-medium text-ink ${item.status === 'done' ? 'line-through text-ink-muted' : ''}">${esc(item.title)}</div>
+            ${item.body ? `<div class="text-xs text-ink-secondary mt-0.5 break-words">${formatMessageBody(item.body, false)}</div>` : ''}
             <div class="flex flex-wrap items-center gap-1.5 mt-2">
-              <span class="text-[10px] font-medium px-2 py-0.5 rounded-full bg-white border border-slate-200 text-slate-600">${esc(item.priority)}</span>
-              <span class="text-[10px] font-medium px-2 py-0.5 rounded-full ${item.status === 'done' ? 'bg-emerald-50 text-emerald-700' : 'bg-orange-50 text-brand-coral'}">${esc(item.status)}</span>
-              ${item.assigneeId ? `<span class="text-[10px] font-medium px-2 py-0.5 rounded-full bg-white border border-slate-200 text-slate-500">@${esc(item.assigneeId)}</span>` : ''}
-              ${resHref ? `<a href="${esc(resHref)}" target="_blank" rel="noopener noreferrer" class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-orange-50 text-brand-coral hover:underline">Result ↗</a>` : ''}
+              <span class="text-[10px] font-mono font-semibold px-2 py-0.5 rounded-full bg-white border border-line text-ink-secondary">${esc(item.priority)}</span>
+              <span class="text-[10px] font-semibold px-2 py-0.5 rounded-full ${item.status === 'done' ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-brand-50 text-orange-700 border border-brand-borderSubtle'}">${esc(item.status)}</span>
+              ${item.assigneeId ? `<span class="text-[10px] font-mono font-medium px-2 py-0.5 rounded-full bg-white border border-line text-ink-secondary">@${esc(item.assigneeId)}</span>` : ''}
+              ${resHref ? `<a href="${esc(resHref)}" target="_blank" rel="noopener noreferrer" class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-brand-50 text-orange-700 hover:underline">Result ↗</a>` : ''}
             </div>
           </div>
         </div>
@@ -1203,19 +1824,19 @@ Or use MCP tool ripple_set_status.
     if (taskListEl) {
       let html = activeItems.map(renderItemCard).join('');
       if (completedItems.length > 0) {
-        html += `<div class="pt-3 pb-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400">Completed (${completedItems.length})</div>`;
+        html += `<div class="pt-3 pb-1 text-[11px] font-semibold uppercase tracking-wider text-ink-muted">Completed (${completedItems.length})</div>`;
         html += completedItems.map(renderItemCard).join('');
       }
-      taskListEl.innerHTML = html || `<div class="text-center text-xs text-slate-400 py-10">No tasks in backlog.</div>`;
+      taskListEl.innerHTML = html || `<div class="text-center text-xs text-ink-muted py-10">No tasks in backlog.</div>`;
     }
 
     // Decisions & Runs List
     const runsCardsEl = document.getElementById('runs-cards-list');
     if (runsCardsEl) {
       runsCardsEl.innerHTML = openCards.map(c => `
-        <div class="p-4 rounded-2xl bg-orange-50/60 border border-orange-200/70">
-          <div class="text-xs font-semibold text-brand-coral mb-1">Pending Decision</div>
-          <div class="text-sm font-medium text-slate-800 mb-3">${esc(c.prompt)}</div>
+        <div class="p-4 rounded-2xl bg-white border border-brand-borderSubtle shadow-card">
+          <div class="text-xs font-semibold text-orange-700 mb-1">Pending Decision</div>
+          <div class="text-sm font-medium text-ink mb-3">${esc(c.prompt)}</div>
           <div class="flex flex-wrap gap-2">
             ${renderCardOptionButtons(c)}
           </div>
@@ -1226,32 +1847,33 @@ Or use MCP tool ripple_set_status.
     const runsListEl = document.getElementById('runs-list');
     if (runsListEl) {
       runsListEl.innerHTML = runs.map(r => `
-        <div class="p-4 rounded-2xl bg-slate-50/70 border border-slate-100">
+        <div class="p-4 rounded-2xl bg-surface-subtle border border-line">
           <div class="flex items-center justify-between mb-2">
-            <span class="text-xs font-semibold text-slate-800">${esc(r.id)} · @${esc(r.ownerAgent)}</span>
-            <span class="text-[10px] font-medium px-2 py-0.5 rounded-full bg-white border border-slate-200 text-slate-600">${esc(r.status)}</span>
+            <span class="text-xs font-mono font-semibold text-ink">${esc(r.id)} · @${esc(r.ownerAgent)}</span>
+            <span class="text-[10px] font-medium px-2 py-0.5 rounded-full bg-white border border-line text-ink-secondary">${esc(r.status)}</span>
           </div>
           <div class="space-y-1.5">
             ${(r.steps || []).map(s => `
-              <div class="flex items-center justify-between text-xs text-slate-600 bg-white px-3 py-2 rounded-xl border border-slate-100">
+              <div class="flex items-center justify-between text-xs text-ink-secondary bg-white px-3 py-2 rounded-xl border border-line">
                 <span>${esc(s.idx)}. ${esc(s.title)}</span>
-                <span class="text-[10px] ${s.status === 'done' ? 'text-emerald-600 font-semibold' : 'text-slate-400'}">${esc(s.status)}</span>
+                <span class="text-[10px] ${s.status === 'done' ? 'text-emerald-700 font-semibold' : 'text-ink-muted'}">${esc(s.status)}</span>
               </div>
-            `).join('') || `<div class="text-xs text-slate-400">Waiting for plan...</div>`}
+            `).join('') || `<div class="text-xs text-ink-muted">Waiting for plan...</div>`}
           </div>
         </div>
-      `).join('') || `<div class="text-center text-xs text-slate-400 py-10">No active runs.</div>`;
+      `).join('') || `<div class="text-center text-xs text-ink-muted py-10">No active runs.</div>`;
     }
   }
 
   function bindEventListeners() {
-    document.getElementById('global-search')?.addEventListener('input', renderAll);
+    document.getElementById('global-search')?.addEventListener('input', renderCmdPalette);
     document.getElementById('invite-actor-id')?.addEventListener('input', onInviteIdInput);
     document.getElementById('invite-actor-name')?.addEventListener('input', onInviteNameInput);
     document.getElementById('chat-form')?.addEventListener('submit', e => {
       hideMentionPopover();
       handleSendChat(e);
     });
+    document.getElementById('thread-form')?.addEventListener('submit', handleSendThreadReply);
 
     const chatInput = document.getElementById('chat-input');
     chatInput?.addEventListener('input', updateMentionPopover);
@@ -1277,11 +1899,52 @@ Or use MCP tool ripple_set_status.
       if (e.key === 'Enter') submitAuthToken();
     });
 
+    // Global keyboard shortcuts: ⌘K/Ctrl+K Palette, Esc closing, inline edit Enter/Esc
+    document.addEventListener('keydown', e => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        const modal = document.getElementById('cmd-palette-modal');
+        if (modal?.classList.contains('open')) {
+          closeCmdPalette();
+        } else {
+          openCmdPalette();
+        }
+        return;
+      }
+
+      if (e.target instanceof HTMLTextAreaElement && e.target.hasAttribute('data-edit-textarea')) {
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          cancelEditMessage();
+        } else if (e.key === 'Enter' && !e.shiftKey) {
+          e.preventDefault();
+          const msgId = e.target.dataset.msgId || editingMsgId || '';
+          if (msgId) saveEditMessage(msgId);
+        }
+        return;
+      }
+
+      if (e.key === 'Escape') {
+        if (document.getElementById('cmd-palette-modal')?.classList.contains('open')) {
+          closeCmdPalette();
+        } else if (!document.getElementById('composer-emoji-popover')?.classList.contains('hidden')) {
+          document.getElementById('composer-emoji-popover')?.classList.add('hidden');
+        } else if (emojiPickerMsgId) {
+          emojiPickerMsgId = null;
+          lastRenderSig = '';
+          renderAll();
+        }
+      }
+    });
+
     // Delegated click handler for all static and dynamic interactive elements.
     document.addEventListener('click', e => {
       const target = e.target instanceof Element ? e.target.closest('[data-action]') : null;
       if (!target) {
         if (!(e.target instanceof Element && e.target.closest('#chat-form'))) hideMentionPopover();
+        if (!(e.target instanceof Element && (e.target.closest('#composer-emoji-popover') || e.target.closest('[data-action="toggle-composer-emoji"]')))) {
+          document.getElementById('composer-emoji-popover')?.classList.add('hidden');
+        }
         return;
       }
       const action = target.dataset.action;
@@ -1292,6 +1955,24 @@ Or use MCP tool ripple_set_status.
           break;
         case 'close-mobile-sidebar':
           toggleMobileSidebar(false);
+          break;
+        case 'open-cmd-palette':
+          openCmdPalette();
+          break;
+        case 'close-cmd-palette':
+          closeCmdPalette();
+          break;
+        case 'cmd-jump-msg':
+          closeCmdPalette();
+          jumpToMessage(target.dataset.msgId || '');
+          break;
+        case 'cmd-inspect-agent':
+          closeCmdPalette();
+          openAgentInspector(target.dataset.actorId || '');
+          break;
+        case 'cmd-jump-tab':
+          closeCmdPalette();
+          switchTab(target.dataset.tab || 'chat');
           break;
         case 'open-invite-modal':
           openInviteModal();
@@ -1335,6 +2016,12 @@ Or use MCP tool ripple_set_status.
         case 'insert-tag':
           insertTag(target.dataset.tag || '');
           break;
+        case 'toggle-composer-emoji':
+          toggleComposerEmojiPopover();
+          break;
+        case 'insert-composer-emoji':
+          insertComposerEmoji(target.dataset.emoji || '');
+          break;
         case 'insert-agent-tag': {
           const actorId = target.dataset.actorId;
           if (actorId) insertTag(`@${actorId} `);
@@ -1348,6 +2035,11 @@ Or use MCP tool ripple_set_status.
           break;
         case 'submit-new-task':
           submitNewTask();
+          break;
+        case 'filter-tasks':
+          setTaskFilter(target.dataset.filter || 'all');
+          break;
+        case 'toggle-task':
           break;
         case 'select-preset':
           selectPreset(target.dataset.preset || 'agy', target);
@@ -1366,6 +2058,39 @@ Or use MCP tool ripple_set_status.
           break;
         case 'copy-msg':
           copyMessageById(target.dataset.msgId || '');
+          break;
+        case 'react-msg':
+          toggleReaction(target.dataset.msgId || '', target.dataset.emoji || '');
+          break;
+        case 'toggle-msg-emoji-picker':
+          toggleMsgEmojiPicker(target.dataset.msgId || '');
+          break;
+        case 'quote-msg':
+          startQuote(target.dataset.msgId || '');
+          break;
+        case 'cancel-quote':
+          cancelQuote();
+          break;
+        case 'open-thread':
+          openThread(target.dataset.msgId || '');
+          break;
+        case 'close-thread':
+          closeThread();
+          break;
+        case 'toggle-thread-drawer':
+          toggleThreadDrawer();
+          break;
+        case 'start-edit-msg':
+          startEditMessage(target.dataset.msgId || '');
+          break;
+        case 'cancel-edit-msg':
+          cancelEditMessage();
+          break;
+        case 'save-edit-msg':
+          saveEditMessage(target.dataset.msgId || '');
+          break;
+        case 'jump-to-msg':
+          jumpToMessage(target.dataset.msgId || '');
           break;
         case 'answer-card':
           handleAnswerCard(target.dataset.cardId || '', target.dataset.option || '');

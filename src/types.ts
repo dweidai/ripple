@@ -217,6 +217,14 @@ export interface MessageReadReceipt {
   emoji?: string;
 }
 
+export interface MessageReaction {
+  emoji: string;
+  actorId: string;
+  actorName: string;
+  kind: PrincipalKind;
+  createdAt: string;
+}
+
 export interface ThreadMessage {
   id: string;
   wsId: string;
@@ -228,11 +236,14 @@ export interface ThreadMessage {
   body: string;
   mentions: string[];
   replyToId?: string;
+  threadRootId?: string;
   runId?: string;
   itemId?: string;
   hopCount: number;
   steerId?: string;
   readBy?: MessageReadReceipt[];
+  reactions?: MessageReaction[];
+  editedAt?: string;
   createdAt: string;
 }
 

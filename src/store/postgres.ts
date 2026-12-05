@@ -14,6 +14,7 @@ import type {
   RippleEvent,
   ThreadMessage,
   MessageReadReceipt,
+  MessageReaction,
   UserAccount,
 } from '../types.js';
 import {
@@ -81,6 +82,9 @@ export class PostgresStore implements Store {
     await this.pool.query('ALTER TABLE tokens ADD COLUMN IF NOT EXISTS activity_state TEXT');
     await this.pool.query('ALTER TABLE tokens ADD COLUMN IF NOT EXISTS error_detail TEXT');
     await this.pool.query("ALTER TABLE thread_messages ADD COLUMN IF NOT EXISTS read_by JSONB NOT NULL DEFAULT '[]'");
+    await this.pool.query('ALTER TABLE thread_messages ADD COLUMN IF NOT EXISTS thread_root_id TEXT');
+    await this.pool.query("ALTER TABLE thread_messages ADD COLUMN IF NOT EXISTS reactions JSONB NOT NULL DEFAULT '[]'");
+    await this.pool.query('ALTER TABLE thread_messages ADD COLUMN IF NOT EXISTS edited_at TIMESTAMPTZ');
     await this.pool.query('ALTER TABLE idempotency_keys ADD COLUMN IF NOT EXISTS expires_at TIMESTAMPTZ');
     await this.pool.query('ALTER TABLE cards ADD COLUMN IF NOT EXISTS consumed_at TIMESTAMPTZ');
 
@@ -633,8 +637,8 @@ export class PostgresStore implements Store {
 
   async createThreadMessage(m: ThreadMessage): Promise<ThreadMessage> {
     await this.pool.query(
-      `INSERT INTO thread_messages (id, ws_id, scope_kind, scope_id, actor_id, author, author_kind, body, mentions, reply_to_id, run_id, item_id, hop_count, steer_id, read_by, created_at)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)`,
+      `INSERT INTO thread_messages (id, ws_id, scope_kind, scope_id, actor_id, author, author_kind, body, mentions, reply_to_id, thread_root_id, run_id, item_id, hop_count, steer_id, read_by, reactions, edited_at, created_at)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)`,
       [
         m.id,
         m.wsId,
@@ -646,11 +650,14 @@ export class PostgresStore implements Store {
         m.body,
         m.mentions ?? [],
         m.replyToId ?? null,
+        m.threadRootId ?? null,
         m.runId ?? null,
         m.itemId ?? null,
         m.hopCount ?? 0,
         m.steerId ?? null,
         JSON.stringify(m.readBy ?? []),
+        JSON.stringify(m.reactions ?? []),
+        m.editedAt ?? null,
         m.createdAt,
       ],
     );
@@ -697,6 +704,68 @@ export class PostgresStore implements Store {
       );
       await client.query('COMMIT');
       return { ...msg, readBy };
+    } catch (err) {
+      await client.query('ROLLBACK');
+      throw err;
+    } finally {
+      client.release();
+    }
+  }
+
+  async updateThreadMessage(
+    wsId: string,
+    msgId: string,
+    patch: { body: string; mentions: string[]; editedAt: string },
+  ): Promise<ThreadMessage | undefined> {
+    const client = await this.pool.connect();
+    try {
+      await client.query('BEGIN');
+      const { rows } = await client.query(
+        'UPDATE thread_messages SET body = $3, mentions = $4, edited_at = $5 WHERE ws_id = $1 AND id = $2 RETURNING *',
+        [wsId, msgId, patch.body, patch.mentions, patch.editedAt],
+      );
+      await client.query('COMMIT');
+      return rows[0] ? mapThread(rows[0]) : undefined;
+    } catch (err) {
+      await client.query('ROLLBACK');
+      throw err;
+    } finally {
+      client.release();
+    }
+  }
+
+  async toggleMessageReaction(
+    wsId: string,
+    msgId: string,
+    reaction: MessageReaction,
+  ): Promise<{ message: ThreadMessage; added: boolean } | undefined> {
+    const client = await this.pool.connect();
+    try {
+      await client.query('BEGIN');
+      const { rows } = await client.query(
+        'SELECT * FROM thread_messages WHERE ws_id = $1 AND id = $2 FOR UPDATE',
+        [wsId, msgId],
+      );
+      if (!rows[0]) {
+        await client.query('ROLLBACK');
+        return undefined;
+      }
+      const msg = mapThread(rows[0]);
+      const reactions = [...(msg.reactions ?? [])];
+      const idx = reactions.findIndex((r) => r.actorId === reaction.actorId && r.emoji === reaction.emoji);
+      let added = false;
+      if (idx >= 0) {
+        reactions.splice(idx, 1);
+      } else {
+        reactions.push({ ...reaction });
+        added = true;
+      }
+      await client.query(
+        'UPDATE thread_messages SET reactions = $3 WHERE ws_id = $1 AND id = $2',
+        [wsId, msgId, JSON.stringify(reactions)],
+      );
+      await client.query('COMMIT');
+      return { added, message: { ...msg, reactions } };
     } catch (err) {
       await client.query('ROLLBACK');
       throw err;
@@ -977,11 +1046,14 @@ function mapThread(r: Record<string, any>): ThreadMessage {
     body: r.body,
     mentions: r.mentions ?? [],
     replyToId: r.reply_to_id ?? undefined,
+    threadRootId: r.thread_root_id ?? undefined,
     runId: r.run_id ?? undefined,
     itemId: r.item_id ?? undefined,
     hopCount: r.hop_count ?? 0,
     steerId: r.steer_id ?? undefined,
     readBy: Array.isArray(r.read_by) ? r.read_by : [],
+    reactions: Array.isArray(r.reactions) ? r.reactions : [],
+    editedAt: r.edited_at ? new Date(r.edited_at).toISOString() : undefined,
     createdAt: new Date(r.created_at).toISOString(),
   };
 }

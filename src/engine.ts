@@ -1582,6 +1582,7 @@ export class RippleEngine {
       scopeId?: string;
       body: string;
       replyToId?: string;
+      threadRootId?: string;
       runId?: string;
       itemId?: string;
       sendToAgent?: boolean;
@@ -1668,6 +1669,14 @@ export class RippleEngine {
     if (input.replyToId && !existingMsgs.some((m) => m.id === input.replyToId)) {
       throw Errors.notFound('ThreadMessage', input.replyToId);
     }
+    let resolvedThreadRootId: string | undefined;
+    if (input.threadRootId) {
+      const targetRoot = existingMsgs.find((m) => m.id === input.threadRootId);
+      if (!targetRoot) {
+        throw Errors.notFound('ThreadMessage', input.threadRootId);
+      }
+      resolvedThreadRootId = targetRoot.threadRootId ?? targetRoot.id;
+    }
     let hopCount = 0;
     const maxAgentHops = this.getMaxAgentHops();
     if (p.kind === 'agent') {
@@ -1753,10 +1762,12 @@ export class RippleEngine {
       body,
       mentions,
       replyToId: input.replyToId,
+      threadRootId: resolvedThreadRootId,
       runId: input.runId ?? (scopeKind === 'run' ? scopeId : undefined),
       itemId: input.itemId,
       hopCount,
       steerId: steer?.id,
+      reactions: [],
       createdAt: now,
     };
     await this.store.createThreadMessage(msg);
@@ -1784,12 +1795,103 @@ export class RippleEngine {
       authorKind: p.kind,
       body: msg.body,
       mentions: msg.mentions,
+      replyToId: msg.replyToId,
+      threadRootId: msg.threadRootId,
       hopCount: msg.hopCount,
       runId: msg.runId,
       itemId: msg.itemId,
       steerId: steer?.id,
     });
     return { message: msg, steer };
+  }
+
+  async editThreadMessage(
+    p: Principal,
+    input: { scopeKind?: string; scopeId?: string; msgId: string; body: string },
+  ): Promise<ThreadMessage> {
+    if (!input.body || !String(input.body).trim()) {
+      throw Errors.badRequest('Message body cannot be empty');
+    }
+    const scopeKind = input.scopeKind ?? 'workspace';
+    const scopeId = input.scopeId ?? 'main';
+    const existingMsgs = await this.store.listThreadMessages(p.wsId, scopeKind, scopeId);
+    const existing = existingMsgs.find((m) => m.id === input.msgId);
+    if (!existing) {
+      throw Errors.notFound('ThreadMessage', input.msgId);
+    }
+    if (existing.actorId !== p.actorId) {
+      throw Errors.forbidden('Only the message author can edit this message');
+    }
+
+    const body = redactSensitiveText(String(input.body).trim());
+    let mentions = extractMentions(body);
+    if (mentions.includes('all')) {
+      const tokens = await this.store.listTokens(p.wsId);
+      const expanded = new Set<string>(mentions);
+      for (const t of tokens) {
+        const isObserver =
+          (t.roles ?? []).includes('observer') ||
+          /(?:^|[-_])(observer|cofounder)(?:$|[-_])/i.test(t.actorId);
+        if (t.kind === 'agent' && t.actorId !== p.actorId && !isObserver) {
+          expanded.add(t.actorId);
+        }
+      }
+      mentions = [...expanded];
+    }
+
+    const editedAt = new Date().toISOString();
+    const updated = await this.store.updateThreadMessage(p.wsId, input.msgId, {
+      body,
+      mentions,
+      editedAt,
+    });
+    if (!updated) throw Errors.notFound('ThreadMessage', input.msgId);
+
+    await this.emit(p.wsId, 'thread', updated.scopeId, 'thread.edited', p.actorId, {
+      messageId: updated.id,
+      scopeKind: updated.scopeKind,
+      scopeId: updated.scopeId,
+      actorId: p.actorId,
+      body: updated.body,
+      mentions: updated.mentions,
+      editedAt,
+    });
+    return updated;
+  }
+
+  async toggleReaction(
+    p: Principal,
+    input: { scopeKind?: string; scopeId?: string; msgId: string; emoji: string },
+  ): Promise<{ message: ThreadMessage; added: boolean }> {
+    const emoji = typeof input.emoji === 'string' ? input.emoji.trim() : '';
+    if (!emoji || emoji.length > 16) {
+      throw Errors.badRequest('Invalid emoji');
+    }
+    const scopeKind = input.scopeKind ?? 'workspace';
+    const scopeId = input.scopeId ?? 'main';
+    const existingMsgs = await this.store.listThreadMessages(p.wsId, scopeKind, scopeId);
+    if (!existingMsgs.some((m) => m.id === input.msgId)) {
+      throw Errors.notFound('ThreadMessage', input.msgId);
+    }
+
+    const res = await this.store.toggleMessageReaction(p.wsId, input.msgId, {
+      emoji,
+      actorId: p.actorId,
+      actorName: p.actorName,
+      kind: p.kind,
+      createdAt: new Date().toISOString(),
+    });
+    if (!res) throw Errors.notFound('ThreadMessage', input.msgId);
+
+    await this.emit(p.wsId, 'thread', res.message.scopeId, 'thread.reaction', p.actorId, {
+      messageId: res.message.id,
+      scopeKind: res.message.scopeKind,
+      scopeId: res.message.scopeId,
+      actorId: p.actorId,
+      emoji,
+      added: res.added,
+    });
+    return res;
   }
 
   async markThreadRead(

@@ -13,6 +13,7 @@ import type {
   RippleEvent,
   ThreadMessage,
   MessageReadReceipt,
+  MessageReaction,
   UserAccount,
 } from '../types.js';
 import {
@@ -369,13 +370,19 @@ export class MemoryStore implements Store {
       ...msg,
       mentions: [...(msg.mentions ?? [])],
       readBy: [...(msg.readBy ?? [])],
+      reactions: (msg.reactions ?? []).map((r) => ({ ...r })),
     };
     this.threads.push(copy);
     if (this.threads.length > MAX_THREADS) {
       this.threads.splice(0, this.threads.length - MAX_THREADS);
     }
     this.schedulePersist();
-    return { ...copy, mentions: [...copy.mentions], readBy: [...(copy.readBy ?? [])] };
+    return {
+      ...copy,
+      mentions: [...copy.mentions],
+      readBy: [...(copy.readBy ?? [])],
+      reactions: (copy.reactions ?? []).map((r) => ({ ...r })),
+    };
   }
 
   async listThreadMessages(wsId: string, scopeKind: string, scopeId: string): Promise<ThreadMessage[]> {
@@ -385,6 +392,7 @@ export class MemoryStore implements Store {
         ...m,
         mentions: [...(m.mentions ?? [])],
         readBy: (m.readBy ?? []).map((r) => ({ ...r })),
+        reactions: (m.reactions ?? []).map((r) => ({ ...r })),
       }));
   }
 
@@ -409,6 +417,54 @@ export class MemoryStore implements Store {
       ...msg,
       mentions: [...(msg.mentions ?? [])],
       readBy: msg.readBy.map((r) => ({ ...r })),
+      reactions: (msg.reactions ?? []).map((r) => ({ ...r })),
+    };
+  }
+
+  async updateThreadMessage(
+    wsId: string,
+    msgId: string,
+    patch: { body: string; mentions: string[]; editedAt: string },
+  ): Promise<ThreadMessage | undefined> {
+    const msg = this.threads.find((m) => m.wsId === wsId && m.id === msgId);
+    if (!msg) return undefined;
+    msg.body = patch.body;
+    msg.mentions = [...patch.mentions];
+    msg.editedAt = patch.editedAt;
+    this.schedulePersist();
+    return {
+      ...msg,
+      mentions: [...msg.mentions],
+      readBy: (msg.readBy ?? []).map((r) => ({ ...r })),
+      reactions: (msg.reactions ?? []).map((r) => ({ ...r })),
+    };
+  }
+
+  async toggleMessageReaction(
+    wsId: string,
+    msgId: string,
+    reaction: MessageReaction,
+  ): Promise<{ message: ThreadMessage; added: boolean } | undefined> {
+    const msg = this.threads.find((m) => m.wsId === wsId && m.id === msgId);
+    if (!msg) return undefined;
+    if (!msg.reactions) msg.reactions = [];
+    const idx = msg.reactions.findIndex((r) => r.actorId === reaction.actorId && r.emoji === reaction.emoji);
+    let added = false;
+    if (idx >= 0) {
+      msg.reactions.splice(idx, 1);
+    } else {
+      msg.reactions.push({ ...reaction });
+      added = true;
+    }
+    this.schedulePersist();
+    return {
+      added,
+      message: {
+        ...msg,
+        mentions: [...(msg.mentions ?? [])],
+        readBy: (msg.readBy ?? []).map((r) => ({ ...r })),
+        reactions: msg.reactions.map((r) => ({ ...r })),
+      },
     };
   }
 

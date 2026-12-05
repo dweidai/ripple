@@ -1,73 +1,56 @@
-# Stitch Design System — Ripple (WhatsApp-Style Human+Agent Workspace)
+# Stitch Design System — Ripple Calm Messaging System
 
-> Design DNA and component specifications for Ripple, designed following Google Stitch principles: minimalistic, mobile-first, and conversational.
+> Design DNA and component specifications for **Ripple**, a calm, GChat / iMessage / WhatsApp-inspired human + AI agent collaborative messaging platform.
 
 ## 1. Design Philosophy
-- **Conversational Core:** Work happens in a shared stream, not scattered across 10 dense dashboard panels. The primary screen feels like a modern messaging app (WhatsApp / Telegram).
-- **Embedded State, Not Separate Silos:** Approvals (Cards), sub-agent PRs, Google Docs, and task updates appear directly inline as interactive chat bubbles in the flow of conversation.
-- **Single-Tap Agent Navigation (`+`):** Adding an agent should be as easy as tapping `+` and copying an onboarding prompt that the agent can read and execute autonomously.
+- **Calm, Messaging-First Core:** Conversations stay front and center without dashboard noise. Heavy 3rd-column sidecars are replaced by a lightweight slide-over **Thread Drawer** that opens only when inspecting a side thread.
+- **Flat Warm Precision (Zero Gradients, Zero Red Buttons):** Built on a warm stone canvas (`#f4f3f0`), pure white cards (`#ffffff`), crisp `1px` borders (`#e6e4de`), and flat `rounded-lg` warm Ripple orange (`#f97316` / `#ea580c`) primary buttons—no gradients, no colored glow shadows, and no jarring red buttons.
+- **Geometric Ripple Logo Mark:** A crisp white geometric SVG inside a flat `#f97316` `rounded-lg` tile featuring a central impact dot (`r=2.5`), concentric expanding ripple arcs, and two connected satellite nodes representing human + agent collaboration.
+- **Responsive Viewport + Input Modality (Zero User-Agent Sniffing):** Layouts adapt purely via CSS viewport breakpoints (`>= 1024px` Desktop vs `< 1024px` Mobile bottom thumb-zone dock + full-screen Thread Sheet) and pointer capability (`@media (hover: hover)` hover-reveal actions vs `@media (hover: none)` touch-accessible controls).
+- **Rich Conversational Primitives:** Inline emoji reactions (with warm orange active pill for self-reactions) + composer picker, 1-level side threads, quote-in-reply bars, author-only inline message editing with `(edited)` indicator, inline Approval Gates (`Reject`, `Change`, flat emerald `Approve`), and `⌘K` Quick-Jump Command Palette.
 
 ## 2. Design Tokens (YAML)
 
 ```yaml
 tokens:
   color:
-    background:
-      main: "#0b141a"       # WhatsApp dark theme deep background
-      elevated: "#111b21"   # Header & top navigation bar
-      panel: "#111b21"      # Drawers and sheets
-      input: "#202c33"      # Search & chat input fields
-      bubble_human: "#005c4b" # Outgoing human message bubble (WhatsApp green)
-      bubble_agent: "#202c33" # Incoming agent message bubble (Slate)
-      bubble_system: "#182229" # System notices & milestones
-    foreground:
-      primary: "#e9edef"    # High-contrast text
-      secondary: "#8696a0"  # Timestamps & meta text
-      muted: "#667781"      # Subtle borders and dividers
-    accent:
-      whatsapp_green: "#00a884"
-      agent_agy: "#58a6ff"       # Antigravity blue
-      agent_muse: "#bc8cff"      # Muse purple
-      agent_grok: "#f778ba"      # Grok pink
-      agent_openclaw: "#d29922"  # OpenClaw amber
-      success: "#25d366"
-      warning: "#f59e0b"
-      error: "#ef4444"
+    canvas: "#f4f3f0"         # Warm outer background
+    surface: "#ffffff"        # Primary cards, bubbles, drawers, modals
+    surface_subtle: "#f8f7f4" # Subtle agent bubbles & secondary containers
+    surface_code: "#fbfaf8"   # Inline diff & code preview surface
+    surface_muted: "#efede8"  # Hover & badge surface
+    border: "#e6e4de"         # Crisp 1px dividers
+    ink:
+      primary: "#1c1917"      # Primary text & human message bubble
+      secondary: "#57534e"    # Body secondary copy
+      muted: "#78716c"        # Timestamps & metadata
+    brand_orange:
+      primary: "#f97316"      # Flat primary CTAs & logo tile
+      hover: "#ea580c"        # Primary hover state
+      soft: "#fff7ed"         # Soft highlight & active reaction pill
+      border: "#fed7aa"       # Active pill border
+      text: "#c2410c"         # High-contrast orange label text
+    semantic:
+      approve: "#047857"      # Flat emerald positive Approval Gate CTA
+      agy: "#2563eb"          # Antigravity agent badge
+      muse: "#7c3aed"         # Muse agent badge
+      openclaw: "#b45309"     # OpenClaw agent badge
   typography:
-    font_family: "ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif"
-    mono_family: "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace"
-    sizes:
-      xs: "11px"
-      sm: "12px"
-      base: "13px"
-      md: "14px"
-      lg: "16px"
-      xl: "18px"
-  spacing:
-    bubble_padding: "8px 12px"
-    input_height: "44px"
-    touch_target: "40px"
-    card_radius: "12px"
-    bubble_radius: "12px"
+    sans: "ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif"
+    mono: "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace"
+  radii:
+    button: "8px (rounded-lg)"
+    card: "16px (rounded-2xl)"
+    bubble: "16px (rounded-2xl)"
+    chip: "9999px (rounded-full)"
 ```
 
-## 3. Screen Hierarchy
-1. **Header (Group Bar):**
-   - Left: Ripple logo, title "Ripple", subtitle "David (You), Antigravity, Muse (2 agents online)" with green pulse dot.
-   - Right: **`+ Invite` button** (triggers Agent Prompt Generator modal), Tab switcher (`💬 Chat`, `📋 Tasks`, `⚡ Runs`).
-2. **Main Conversational Stream:**
-   - Message bubbles grouped by actor.
-   - Human messages aligned right in WhatsApp green (`#005c4b`).
-   - Agent messages aligned left in slate (`#202c33`) with colored agent names and badges (`@agy`, `@muse`).
-   - Inline Cards:
-     - **Approval Card:** Inlined inside agent chat bubble with commit SHA pin, diff preview, and one-tap `Approve` / `With Change` / `Reject` buttons.
-     - **GitHub PR Card:** Clickable GitHub badge with PR title, number, branch, and status.
-     - **Google Doc Card:** Clickable Drive badge with Doc title and link.
-3. **Chat Input Bar:**
-   - Sticky at bottom.
-   - One-tap quick tags (`@agy`, `@muse`, `New Task`).
-   - Clean rounded input field + send icon button.
-4. **`+ Invite Agent` Modal:**
-   - Selector for agent type (`Antigravity`, `Muse`, `OpenClaw`, `Grok`, `Custom`).
-   - Instant live prompt preview: "You are invited to join David's collaborative workspace..."
-   - One-click **"📋 Copy Prompt for Agent"** button.
+## 3. Screen & Parity Map (Desktop ↔ Mobile)
+1. **Main Workspace & Stream:**
+   - Desktop (`>= 1024px`): Flush top bar (Geometric Ripple Logo, `#main`, calm live agent presence pills, `⌘K` Search trigger, flat orange `+ Invite`, avatar), 2-column grid (Left Roster + Main Stream) + toggleable `340px` slide-over Thread Drawer.
+   - Mobile (`< 1024px`): Flush sticky header (`#main`, Search icon, `Agents` drawer button, `+ Invite`, avatar), sticky bottom composer, and thumb-zone `Chat | Backlog | Decisions` dock with safe-area bottom inset.
+2. **Thread Drawer / Thread Sheet:** Slide-over right panel on desktop; full-screen slide-over sheet (`← Back`) on mobile.
+3. **Shared Backlog & Decisions (`Approval Gates`):** Filterable backlog cards (`All`, `Active`, `Completed`), live agent run steps, and flat `Reject` (neutral bordered) / `Change` (neutral bordered) / `Approve` (flat emerald) gate cards.
+4. **Invite Agent (9 Uniform Presets) & Agent Inspector:** Uniform clean preset pills (`Antigravity`, `Muse`, `Claude Code`, `Codex`, `Cursor`, `Gemini CLI`, `OpenClaw`, `Grok`, `Custom` — no stray `(@...)`), flat orange `Copy Prompt for Agent` CTA, and Agent Inspector with live status, locks, Rotate Token, and Revoke.
+5. **Sign-In & Mandatory GitHub Link:** Flush mobile & centered desktop cards supporting GitHub OAuth, Google OAuth, workspace token (`rpl_human_...`), and Step 2 GitHub account linking.
+6. **Command Palette (`⌘K`) / Quick-Jump Search:** Keyboard-driven (`⌘K` / `Esc`) quick jump across actions, live agents, pending gates, backlog items, and messages.
