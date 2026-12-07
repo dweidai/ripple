@@ -1,6 +1,7 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { MultiAgentBridge } from './agents/bridge.js';
+import { HostedCloudAgentManager } from './agents/hosted.js';
 import { AuthService } from './auth.js';
 import { RippleEngine } from './engine.js';
 import { createRippleHttpServer } from './server.js';
@@ -96,23 +97,30 @@ async function main() {
       : undefined;
   bridge?.start();
 
+  // Built-in 24/7 Hosted Cloud Agents (auto-activated by ANTHROPIC_API_KEY / GEMINI_API_KEY / OPENAI_API_KEY / XAI_API_KEY)
+  const hosted = new HostedCloudAgentManager(engine, auth, { wsId: WORKSPACE_ID });
+  await hosted.start();
+
   // Background liveness & card expiry sweeper (every 15s)
   const sweeper = setInterval(() => {
     engine.sweepLiveness(WORKSPACE_ID).catch((e) => console.error('[ripple] liveness sweep error:', e));
     engine.sweepExpiredCards(WORKSPACE_ID).catch((e) => console.error('[ripple] expiry sweep error:', e));
   }, 15_000);
 
-  const server = createRippleHttpServer(engine, auth, PUBLIC_URL, bridge);
+  const server = createRippleHttpServer(engine, auth, PUBLIC_URL, bridge, hosted.activeAgentIds);
   server.listen(PORT, HOST, () => {
     console.log(`[ripple] Control plane listening on ${PUBLIC_URL} (${HOST}:${PORT})`);
     console.log(`[ripple] Storage : ${DATABASE_URL ? 'Postgres' : `File-backed MemoryStore (${STATE_FILE})`}`);
-    console.log(`[ripple] Bridge  : Antigravity (@agy) & Muse (@muse) active with gh/gdrive/gdocs sub-agents`);
+    if (hosted.activeAgentIds.length > 0) {
+      console.log(`[ripple] Cloud   : 24/7 hosted agents active (${hosted.activeAgentIds.map((id) => '@' + id).join(', ')})`);
+    }
     console.log(`[ripple] MCP     : ${PUBLIC_URL}/mcp`);
     console.log(`[ripple] Web UI  : ${PUBLIC_URL}/`);
   });
 
   const shutdown = async () => {
     clearInterval(sweeper);
+    hosted.stop();
     bridge?.stop();
     server.close();
     await store.close();

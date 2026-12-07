@@ -513,7 +513,7 @@ Or use MCP tool ripple_set_status.
         is: (data.items || []).map(x => x.id + x.status),
         c: (data.cards || []).map(x => x.id + x.status),
         r: (data.runs || []).map(x => x.id + x.status),
-        a: (data.agents || []).map(x => x.actorId + (x.activityState || '') + (x.statusText || '') + (x.errorDetail || '') + (x.online ? '1' : '0')),
+        a: (data.agents || []).map(x => x.actorId + (x.activityState || '') + (x.statusText || '') + (x.errorDetail || '') + (x.online ? '1' : '0') + (x.tokenExpired ? 'E' : '0')),
         ar: (data.artifacts || []).length,
         dh: data.dialogueHealth ? `${data.dialogueHealth.hopCount}/${data.dialogueHealth.maxAgentHops}` : '',
         al: (data.activeLocks || []).map(l => l.runId + (l.touches || []).join(',')).join('|'),
@@ -934,6 +934,15 @@ Or use MCP tool ripple_set_status.
         <span class="font-semibold px-2.5 py-0.5 rounded-full ${state === 'error' || state === 'quota_exceeded' ? 'bg-rose-50 text-rose-700 border border-rose-200' : state === 'thinking' ? 'bg-amber-50 text-amber-800 border border-amber-200' : state === 'working' ? 'bg-brand-50 text-orange-700 border border-brand-borderSubtle' : state === 'discussing' ? 'bg-agy-soft text-agy border border-agy-border' : state === 'offline' ? 'bg-surface-muted text-ink-muted' : 'bg-emerald-50 text-emerald-700 border border-emerald-200'}">${esc(state)}</span>
       </div>
     `;
+
+    if (agent.tokenExpired) {
+      html += `
+        <div class="bg-amber-50 border border-amber-200 rounded-2xl p-3">
+          <div class="text-[10px] uppercase tracking-wider text-amber-800 font-semibold mb-1">🔑 Token Expired</div>
+          <div class="text-amber-900">This agent's token expired and is receiving 401 Unauthorized. Click <strong>Rotate Token</strong> below to mint a fresh 90-day auto-renewing token.</div>
+        </div>
+      `;
+    }
 
     if (agent.statusText) {
       html += `
@@ -1428,7 +1437,9 @@ Or use MCP tool ripple_set_status.
       const state = a.activityState || (a.online ? 'online' : 'offline');
 
       let statusDot = '<span class="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 bg-stone-300 rounded-full ring-2 ring-white" title="Offline"></span>';
-      if (state === 'error' || state === 'quota_exceeded') {
+      if (a.tokenExpired) {
+        statusDot = '<span class="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 bg-amber-500 rounded-full ring-2 ring-white" title="Token Expired"></span>';
+      } else if (state === 'error' || state === 'quota_exceeded') {
         statusDot = '<span class="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 bg-rose-500 rounded-full ring-2 ring-white animate-pulse" title="Error / Down"></span>';
       } else if (state === 'thinking') {
         statusDot = '<span class="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 bg-amber-500 rounded-full ring-2 ring-white animate-pulse" title="Thinking"></span>';
@@ -1441,7 +1452,9 @@ Or use MCP tool ripple_set_status.
       }
 
       let stateBadge = '';
-      if (state === 'quota_exceeded') {
+      if (a.tokenExpired) {
+        stateBadge = '<span class="text-[9.5px] font-semibold px-1.5 py-0.5 bg-amber-50 text-amber-800 border border-amber-200 rounded-full">Expired</span>';
+      } else if (state === 'quota_exceeded') {
         stateBadge = '<span class="text-[9.5px] font-semibold px-1.5 py-0.5 bg-rose-50 text-rose-700 border border-rose-200 rounded-full">Quota Exceeded</span>';
       } else if (state === 'error') {
         stateBadge = '<span class="text-[9.5px] font-semibold px-1.5 py-0.5 bg-rose-50 text-rose-700 border border-rose-200 rounded-full">Error</span>';
@@ -1458,7 +1471,9 @@ Or use MCP tool ripple_set_status.
       }
 
       let statusSubline = `<p class="text-[11px] text-ink-muted truncate">Tap to @${esc(a.actorId)} in chat</p>`;
-      if (state === 'error' || state === 'quota_exceeded') {
+      if (a.tokenExpired) {
+        statusSubline = `<p class="text-[11px] text-amber-800 truncate font-medium">Token expired — click Info → Rotate</p>`;
+      } else if (state === 'error' || state === 'quota_exceeded') {
         const errText = a.errorDetail || a.statusText || 'Error reported';
         statusSubline = `<p class="text-[11px] text-rose-700 truncate font-medium" title="${esc(errText)}">⚠️ ${esc(errText)}</p>`;
       } else if (a.statusText) {

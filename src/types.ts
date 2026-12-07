@@ -37,6 +37,8 @@ export interface Principal {
   activityState?: AgentActivityState;
   errorDetail?: string;
   online?: boolean;
+  expiresAt?: string;
+  tokenExpired?: boolean;
 }
 
 export type ItemStatus = 'open' | 'active' | 'done' | 'dropped';

@@ -6,7 +6,8 @@ import type { Principal, PrincipalKind } from './types.js';
 export const VALID_ACTOR_ID_RE = /^[a-zA-Z0-9_-]{1,64}$/;
 
 const DEFAULT_HUMAN_TOKEN_TTL_MS = 30 * 24 * 60 * 60 * 1000;
-const DEFAULT_AGENT_TOKEN_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+const DEFAULT_AGENT_TOKEN_TTL_MS = 90 * 24 * 60 * 60 * 1000;
+const SLIDING_RENEW_THRESHOLD_MS = 30 * 24 * 60 * 60 * 1000;
 const PRESENCE_DEBOUNCE_MS = 30_000;
 
 export function assertValidActorId(actorId: string, field = 'actorId'): void {
@@ -39,12 +40,15 @@ export function generateToken(prefix: string): string {
 
 export function recordToPrincipal(rec: TokenRecord): Principal {
   const now = Date.now();
+  const expiresMs = rec.expiresAt ? new Date(rec.expiresAt).getTime() : undefined;
+  const tokenExpired = expiresMs !== undefined && Number.isFinite(expiresMs) && expiresMs <= now;
   const lastSeenMs = rec.lastSeenAt ? new Date(rec.lastSeenAt).getTime() : 0;
   const recentlySeen = lastSeenMs > 0 && now - lastSeenMs < 5 * 60 * 1000;
-  const isOnline = rec.online !== false && recentlySeen;
+  const isOnline = !tokenExpired && rec.online !== false && recentlySeen;
   const rawState = rec.activityState;
-  const effectiveState =
-    rawState === 'error' || rawState === 'quota_exceeded'
+  const effectiveState = tokenExpired
+    ? 'offline'
+    : rawState === 'error' || rawState === 'quota_exceeded'
       ? rawState
       : !recentlySeen && rec.kind === 'agent'
         ? 'offline'
@@ -65,6 +69,8 @@ export function recordToPrincipal(rec: TokenRecord): Principal {
     activityState: effectiveState,
     errorDetail: rec.errorDetail,
     online: isOnline && effectiveState !== 'error' && effectiveState !== 'quota_exceeded' && effectiveState !== 'offline',
+    expiresAt: rec.expiresAt,
+    tokenExpired,
   };
 }
 
@@ -144,6 +150,8 @@ export class AuthService {
       lastSeenAt: now,
       statusText: params.statusText ?? (params.kind === 'human' ? 'Workspace Lead' : 'Ready'),
       online: true,
+      expiresAt,
+      tokenExpired: false,
     };
     await this.store.saveToken({
       ...principal,
@@ -159,22 +167,36 @@ export class AuthService {
     if (!rec || rec.revokedAt) {
       throw Errors.unauthorized('Token invalid or revoked');
     }
-    if (rec.expiresAt && new Date(rec.expiresAt).getTime() <= Date.now()) {
+    const nowMs = Date.now();
+    const expiresMs = rec.expiresAt ? new Date(rec.expiresAt).getTime() : undefined;
+    if (expiresMs !== undefined && Number.isFinite(expiresMs) && expiresMs <= nowMs) {
       throw Errors.unauthorized('Token expired');
     }
-    const nowMs = Date.now();
     const now = new Date(nowMs).toISOString();
     rec.lastSeenAt = now;
     const isErrored = rec.activityState === 'error' || rec.activityState === 'quota_exceeded';
     rec.online = !isErrored;
 
+    // Sliding auto-renewal for active primary agents (never silently expire active teammates)
+    let renewedExpiresAt: string | undefined;
+    if (
+      rec.kind === 'agent' &&
+      !rec.parentAgentId &&
+      expiresMs !== undefined &&
+      expiresMs - nowMs < SLIDING_RENEW_THRESHOLD_MS
+    ) {
+      renewedExpiresAt = new Date(nowMs + DEFAULT_AGENT_TOKEN_TTL_MS).toISOString();
+      rec.expiresAt = renewedExpiresAt;
+    }
+
     const presenceKey = `${rec.wsId}:${rec.actorId}`;
     const lastWrite = this.lastPresenceWrite.get(presenceKey) ?? 0;
-    if (nowMs - lastWrite >= PRESENCE_DEBOUNCE_MS) {
+    if (renewedExpiresAt || nowMs - lastWrite >= PRESENCE_DEBOUNCE_MS) {
       this.lastPresenceWrite.set(presenceKey, nowMs);
       await this.store.updateTokenByActor(rec.wsId, rec.actorId, {
         lastSeenAt: now,
         online: !isErrored,
+        ...(renewedExpiresAt ? { expiresAt: renewedExpiresAt } : {}),
       });
     }
     return recordToPrincipal(rec);

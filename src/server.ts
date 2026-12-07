@@ -299,6 +299,7 @@ export function createRippleApp(
   auth: AuthService,
   publicUrl = 'http://localhost:8787',
   bridge?: MultiAgentBridge,
+  hostedAgents?: string[],
 ) {
   const app = new Hono<Env>();
 
@@ -429,6 +430,7 @@ export function createRippleApp(
       maxAgentHops: engine.getMaxAgentHops(),
       agentBurstLimit: burst.limit,
       agentBurstWindowSec: Math.round(burst.windowMs / 1000),
+      hostedAgents: hostedAgents ?? [],
       commit: (process.env.RAILWAY_GIT_COMMIT_SHA || process.env.GIT_SHA || 'local').slice(0, 7),
     });
   });
@@ -1859,8 +1861,9 @@ export function createRippleHttpServer(
   auth: AuthService,
   publicUrl?: string,
   bridge?: MultiAgentBridge,
+  hostedAgents?: string[],
 ): http.Server {
-  const app = createRippleApp(engine, auth, publicUrl, bridge);
+  const app = createRippleApp(engine, auth, publicUrl, bridge, hostedAgents);
   const honoListener = getRequestListener(app.fetch);
 
   return http.createServer(async (req, res) => {

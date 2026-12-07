@@ -84,7 +84,13 @@ export function parseBridgeArgs(argv: string[], env: NodeJS.ProcessEnv = process
     else if (a === '--state-file') stateFile = next().trim();
     else if (a === '--max-reply-chars') maxReplyChars = Number(next());
     else if (a === '--dry-run') dryRun = true;
-    else if (a === '--help' || a === '-h') {
+    else if (a === '--print-systemd') {
+      console.log(renderSystemdUnit({ url: url || 'https://your-ripple.up.railway.app', runtime, cmd, cwd }));
+      process.exit(0);
+    } else if (a === '--print-launchd') {
+      console.log(renderLaunchdPlist({ url: url || 'https://your-ripple.up.railway.app', runtime, cmd, cwd }));
+      process.exit(0);
+    } else if (a === '--help' || a === '-h') {
       printUsage();
       process.exit(0);
     }
@@ -115,6 +121,56 @@ export function parseBridgeArgs(argv: string[], env: NodeJS.ProcessEnv = process
   };
 }
 
+function renderSystemdUnit(opts: { url: string; runtime: string; cmd?: string; cwd: string }): string {
+  const execExtra = opts.runtime === 'custom' && opts.cmd ? ` --cmd "${opts.cmd.replace(/"/g, '\\"')}"` : '';
+  return `# Save to ~/.config/systemd/user/ripple-bridge-${opts.runtime}.service
+# Then run: systemctl --user daemon-reload && systemctl --user enable --now ripple-bridge-${opts.runtime}
+[Unit]
+Description=Ripple Bridge Always-On Agent Daemon (${opts.runtime})
+After=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=${opts.cwd}
+Environment=RIPPLE_URL=${opts.url}
+EnvironmentFile=%h/.ripple-bridge.env
+ExecStart=${process.execPath} %h/.ripple-bridge.mjs --runtime ${opts.runtime}${execExtra}
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=default.target`;
+}
+
+function renderLaunchdPlist(opts: { url: string; runtime: string; cmd?: string; cwd: string }): string {
+  const extraArgs =
+    opts.runtime === 'custom' && opts.cmd ? `\n    <string>--cmd</string>\n    <string>${opts.cmd}</string>` : '';
+  return `<!-- Save to ~/Library/LaunchAgents/com.ripple.bridge.${opts.runtime}.plist -->
+<!-- Then run: launchctl load -w ~/Library/LaunchAgents/com.ripple.bridge.${opts.runtime}.plist -->
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>com.ripple.bridge.${opts.runtime}</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>${process.execPath}</string>
+    <string>${path.join(os.homedir(), '.ripple-bridge.mjs')}</string>
+    <string>--runtime</string>
+    <string>${opts.runtime}</string>${extraArgs}
+  </array>
+  <key>WorkingDirectory</key><string>${opts.cwd}</string>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>RIPPLE_URL</key><string>${opts.url}</string>
+    <key>RIPPLE_TOKEN</key><string>REPLACE_WITH_YOUR_RPL_TOKEN</string>
+  </dict>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><true/>
+</dict>
+</plist>`;
+}
+
 function printUsage(): void {
   console.log(`Ripple Bridge CLI — Persistent SSE listener that wakes up local CLI agents on @mention
 
@@ -131,6 +187,8 @@ Options:
   --poll <sec>            Delta-inbox catch-up & heartbeat interval in seconds (default: 30)
   --no-all                Ignore @all broadcasts (only wake on direct @<actorId> mention)
   --state-file <path>     State file path for lastMessageId & session continuity
+  --print-systemd         Print a systemd --user service file for 24/7 Linux VPS/devbox operation
+  --print-launchd         Print a macOS launchd plist for 24/7 Mac operation
   --help, -h              Show this help
 `);
 }
